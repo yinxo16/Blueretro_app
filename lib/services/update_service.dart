@@ -51,7 +51,7 @@ class AppUpdateService {
       final info = await PackageInfo.fromPlatform();
       return info.version;
     } catch (_) {
-      return '1.3.0';
+      return '1.3.1';
     }
   }
 

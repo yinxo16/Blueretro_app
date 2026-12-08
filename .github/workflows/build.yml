@@ -34,6 +34,22 @@ jobs:
       - name: Ejecutar pruebas unitarias
         run: flutter test test/blueretro_protocol_test.dart test/update_service_test.dart test/esp32_usb_flasher_test.dart
 
+      - name: Configurar firma permanente de Release (Android)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=upload-keystore.jks\n' \
+              "$KEYSTORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > android/key.properties
+            echo "Keystore de release configurado correctamente."
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 no configurado; se usará firma debug temporal."
+          fi
+
       - name: Compilar APK (ARM64)
         run: flutter build apk --release --target-platform android-arm64 --android-skip-build-dependency-validation
 
