@@ -75,11 +75,14 @@ jobs:
           fi
 
       - name: Publicar APK en repositorio público de Releases (Blueretro_releases)
-        if: ${{ secrets.RELEASES_TOKEN != '' }}
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           PUBLIC_REPO: yinxo16/Blueretro_releases
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "RELEASES_TOKEN no configurado; se omite la subida automática a $PUBLIC_REPO."
+            exit 0
+          fi
           TAG="${{ github.ref_name }}"
           APK_FILE=$(ls release-assets/BlueRetro_Controller_v*.apk | head -n 1)
           if gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
