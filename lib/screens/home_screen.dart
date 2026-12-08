@@ -2,14 +2,70 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/blueretro_provider.dart';
+import '../services/update_service.dart';
 import '../widgets/connection_banner.dart';
 import '../widgets/port_card.dart';
 import '../widgets/profiles_sheet.dart';
+import '../widgets/update_dialog.dart';
 import 'scanner_sheet.dart';
 
 /// Vista principal de control de los 4 puertos del adaptador BlueRetro.
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  final AppUpdateService _updateService = AppUpdateService();
+  String _appVersion = '1.1.0';
+  bool _checkingUpdates = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadVersionAndCheckUpdates();
+    });
+  }
+
+  Future<void> _loadVersionAndCheckUpdates() async {
+    final ver = await _updateService.getCurrentVersion();
+    if (mounted) {
+      setState(() => _appVersion = ver);
+    }
+    await _checkForUpdates(silent: true);
+  }
+
+  Future<void> _checkForUpdates({required bool silent}) async {
+    if (_checkingUpdates) return;
+    _checkingUpdates = true;
+    try {
+      final update = await _updateService.checkForUpdate();
+      if (!mounted) return;
+
+      if (update != null) {
+        await showAppUpdateDialog(context, update);
+      } else if (!silent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Ya tienes la última versión (v$_appVersion).'),
+          ),
+        );
+      }
+    } catch (_) {
+      if (!silent && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se pudo comprobar actualizaciones. Revisa tu conexión.'),
+          ),
+        );
+      }
+    } finally {
+      _checkingUpdates = false;
+    }
+  }
 
   void _openScanner(BuildContext context) {
     showModalBottomSheet<void>(
@@ -74,6 +130,7 @@ class HomeScreen extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _infoRow('App', 'v$_appVersion'),
             _infoRow('Dispositivo', provider.connectedDeviceName ?? '—'),
             _infoRow('ID BLE', provider.connectedDeviceId ?? '—'),
             _infoRow('Firmware', provider.firmwareVersion ?? 'No disponible'),
@@ -92,6 +149,13 @@ class HomeScreen extends StatelessWidget {
           ],
         ),
         actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _checkForUpdates(silent: false);
+            },
+            child: const Text('Buscar actualización'),
+          ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Cerrar'),
@@ -160,6 +224,8 @@ class HomeScreen extends StatelessWidget {
                 onSelected: (value) {
                   if (value == 'scan') {
                     _openScanner(context);
+                  } else if (value == 'update') {
+                    _checkForUpdates(silent: false);
                   } else if (value == 'info') {
                     _showDeviceInfoDialog(context, provider);
                   } else if (value == 'reset') {
@@ -173,6 +239,14 @@ class HomeScreen extends StatelessWidget {
                       dense: true,
                       leading: Icon(Icons.bluetooth_searching),
                       title: Text('Escanear adaptadores'),
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'update',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.system_update_rounded),
+                      title: Text('Buscar actualizaciones'),
                     ),
                   ),
                   const PopupMenuItem(

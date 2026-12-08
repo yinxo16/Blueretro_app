@@ -197,30 +197,44 @@ class BlueRetroProvider extends ChangeNotifier {
   }
 
   Future<void> connectToDevice(BluetoothDevice device, {String? name}) async {
+    if (isBusyConnecting) {
+      return;
+    }
+
     _reconnectTimer?.cancel();
     _manualDisconnect = false;
     _errorMessage = null;
-    _connectionStatus = BleUiConnectionStatus.connecting;
-    _connectedDeviceId = device.remoteId.str;
-    _connectedDeviceName = (name != null && name.isNotEmpty)
+
+    final resolvedName = (name != null && name.isNotEmpty)
         ? name
         : (device.platformName.isNotEmpty ? device.platformName : 'BlueRetro');
+    final deviceId = device.remoteId.str;
+
+    _connectionStatus = BleUiConnectionStatus.connecting;
+    _connectedDeviceId = deviceId;
+    _connectedDeviceName = resolvedName;
     notifyListeners();
 
     try {
       await _ble.connect(device);
       _connectionStatus = BleUiConnectionStatus.syncing;
+      _connectedDeviceId = deviceId;
+      _connectedDeviceName = resolvedName;
       notifyListeners();
 
       await _storage.saveLastDevice(
-        id: device.remoteId.str,
-        name: _connectedDeviceName!,
+        id: deviceId,
+        name: resolvedName,
       );
-      _lastDeviceId = device.remoteId.str;
-      _lastDeviceName = _connectedDeviceName;
+      _lastDeviceId = deviceId;
+      _lastDeviceName = resolvedName;
 
       // Sincronizar estado de los 4 puertos e información de firmware.
       await _syncFromAdapter();
+
+      if (!_ble.isConnected) {
+        throw StateError('Se perdió la conexión durante la sincronización.');
+      }
 
       _connectionStatus = BleUiConnectionStatus.connected;
       notifyListeners();
@@ -400,10 +414,19 @@ class BlueRetroProvider extends ChangeNotifier {
   }
 
   Future<void> _syncFromAdapter() async {
-    final frames = await _ble.queryAllPorts();
-    for (final frame in frames) {
-      _applyFrameToState(frame);
+    for (var i = 0; i < PortCtrlCmd.maxPorts; i++) {
+      if (!_ble.isConnected) break;
+      try {
+        final frame = await _ble.queryPortStatus(i);
+        if (frame != null) {
+          _applyFrameToState(frame);
+        }
+      } catch (_) {
+        // Continuar sincronizando los demás puertos si uno falla.
+      }
     }
+
+    if (!_ble.isConnected) return;
 
     try {
       _firmwareVersion = await _ble.readFirmwareVersion();
@@ -423,6 +446,10 @@ class BlueRetroProvider extends ChangeNotifier {
   }
 
   void _handleDisconnected() {
+    if (_connectionStatus == BleUiConnectionStatus.connecting) {
+      return;
+    }
+
     final wasConnected = _connectionStatus == BleUiConnectionStatus.connected ||
         _connectionStatus == BleUiConnectionStatus.syncing;
 

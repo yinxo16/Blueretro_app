@@ -3,14 +3,19 @@ name: Build BlueRetro Controller (Android & iOS)
 on:
   push:
     branches: [ main ]
+    tags:
+      - 'v*'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-android:
     runs-on: ubuntu-latest
     steps:
       - name: Clonar repositorio
-        run: git clone --depth 1 -b main https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git .
+        run: git clone --depth 1 -b "${{ github.ref_name }}" https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git .
 
       - name: Configurar Java 21
         uses: actions/setup-java@v4
@@ -30,17 +35,24 @@ jobs:
       - name: Compilar APK (ARM64)
         run: flutter build apk --release --target-platform android-arm64 --android-skip-build-dependency-validation
 
+      - name: Renombrar APK con versión
+        run: |
+          VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
+          cp build/app/outputs/flutter-apk/app-release.apk "BlueRetro_Controller_v${VER}.apk"
+
       - name: Subir APK
         uses: actions/upload-artifact@v4
         with:
           name: blueretro-android-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            BlueRetro_Controller_v*.apk
 
   build-ios:
     runs-on: macos-latest
     steps:
       - name: Clonar repositorio
-        run: git clone --depth 1 -b main https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git .
+        run: git clone --depth 1 -b "${{ github.ref_name }}" https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git .
 
       - name: Configurar Flutter
         uses: subosito/flutter-action@v2
@@ -65,3 +77,38 @@ jobs:
         with:
           name: blueretro-ios-ipa
           path: blueretro_controller_unsigned.ipa
+
+  publish-release:
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build-android.result == 'success'
+    needs: [ build-android, build-ios ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar APK
+        uses: actions/download-artifact@v4
+        with:
+          name: blueretro-android-apk
+          path: release-assets
+
+      - name: Descargar IPA
+        if: needs.build-ios.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: blueretro-ios-ipa
+          path: release-assets
+
+      - name: Publicar GitHub Release con APK e IPA
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          FILES=()
+          APK_FILE=$(ls release-assets/BlueRetro_Controller_v*.apk | head -n 1)
+          FILES+=("$APK_FILE")
+          if [ -f "release-assets/blueretro_controller_unsigned.ipa" ]; then
+            FILES+=("release-assets/blueretro_controller_unsigned.ipa")
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            gh release create "$TAG" "${FILES[@]}" --title "$TAG" --generate-notes
+          fi

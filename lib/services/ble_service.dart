@@ -21,6 +21,7 @@ class BlueRetroBleService {
   BluetoothDevice? _connectedDevice;
   BluetoothCharacteristic? _portCtrlChar;
   BluetoothCharacteristic? _cfgCmdChar;
+  bool _isConnecting = false;
 
   StreamSubscription<List<int>>? _notifySub;
   StreamSubscription<BluetoothConnectionState>? _connStateSub;
@@ -42,9 +43,7 @@ class BlueRetroBleService {
 
   BluetoothDevice? get connectedDevice => _connectedDevice;
   bool get isConnected =>
-      _connectedDevice != null &&
-      _connectedDevice!.isConnected &&
-      _portCtrlChar != null;
+      (_connectedDevice?.isConnected ?? false) && _portCtrlChar != null;
   bool get supportsPortControl => _portCtrlChar != null;
   bool get supportsCfgCommands => _cfgCmdChar != null;
 
@@ -134,75 +133,160 @@ class BlueRetroBleService {
     }
   }
 
-  /// Conecta al adaptador [device], descubre el servicio GATT de BlueRetro,
-  /// habilita notificaciones (`CCCD 0x2902`) y prepara las características.
+  /// Conecta al adaptador [device] con reintentos ante errores transitorios de
+  /// Android (GATT 133 / fbp-code 6), descubre el servicio GATT de BlueRetro,
+  /// limpia caché GATT obsoleta y habilita notificaciones (`CCCD 0x2902`).
   Future<void> connect(BluetoothDevice device) async {
-    await stopScan();
-    await disconnect(clearDevice: false);
+    _isConnecting = true;
+    try {
+      final wasScanning = FlutterBluePlus.isScanningNow;
+      await stopScan();
+      final hadPrevDevice = _connectedDevice != null;
+      await disconnect(clearDevice: false);
 
-    _connectedDevice = device;
-
-    _connStateSub = device.connectionState.listen((state) {
-      _connectionController.add(state);
-      if (state == BluetoothConnectionState.disconnected) {
-        _clearCharacteristics();
+      // En Android, esperar brevemente tras stopScan/disconnect evita el error GATT 133.
+      if (Platform.isAndroid && (wasScanning || hadPrevDevice)) {
+        await Future<void>.delayed(const Duration(milliseconds: 350));
       }
-    });
 
-    await device.connect(
-      timeout: const Duration(seconds: 15),
-      autoConnect: false,
-    );
+      _connectedDevice = device;
 
-    if (Platform.isAndroid) {
-      try {
-        await device.requestMtu(247);
-      } catch (_) {
-        // BlueRetro negocia MTU automáticamente; continuar aunque falle.
+      // Conectar con `mtu: null` para evitar que flutter_blue_plus falle dentro
+      // de connect() con `requestMtu | fbp-code: 6 | Device is disconnected`.
+      // Reintentar hasta 3 veces ante errores transitorios GATT 133 / desconexión
+      // (frecuentes en ESP32 cuando BlueRetro está haciendo inquiry BT Classic).
+      const maxAttempts = 3;
+      Object? lastError;
+      for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          await device.connect(
+            timeout: const Duration(seconds: 15),
+            autoConnect: false,
+            mtu: null,
+          );
+          lastError = null;
+          break;
+        } catch (e) {
+          lastError = e;
+          try {
+            await device.disconnect();
+          } catch (_) {}
+          if (attempt < maxAttempts) {
+            await Future<void>.delayed(
+              Duration(milliseconds: 500 * attempt),
+            );
+          }
+        }
       }
-    }
 
-    final services = await device.discoverServices();
-    BluetoothService? brService;
-    for (final s in services) {
-      if (s.serviceUuid == _serviceGuid) {
-        brService = s;
-        break;
+      if (lastError != null) {
+        _connectedDevice = null;
+        throw lastError;
       }
-    }
 
-    if (brService == null) {
-      await disconnect();
-      throw StateError(
-        'Servicio GATT de BlueRetro (${BlueRetroUuids.serviceUuid}) no encontrado en este dispositivo.',
-      );
-    }
+      // Dar tiempo al enlace BLE del ESP32 para estabilizarse antes de descubrir servicios.
+      await Future<void>.delayed(const Duration(milliseconds: 350));
 
-    for (final c in brService.characteristics) {
-      if (c.characteristicUuid == _portCtrlGuid) {
-        _portCtrlChar = c;
-      } else if (c.characteristicUuid == _cfgCmdGuid) {
-        _cfgCmdChar = c;
+      if (!device.isConnected) {
+        _connectedDevice = null;
+        throw StateError(
+          'El adaptador BlueRetro se desconectó inmediatamente tras establecer el enlace. Intenta de nuevo.',
+        );
       }
-    }
 
-    if (_portCtrlChar == null) {
-      await disconnect();
-      throw StateError(
-        'El adaptador no expone la característica de Control de Puertos (${BlueRetroUuids.portControlCharUuid}). '
-        'Verifica que tenga flasheado el firmware BlueRetro modificado.',
-      );
-    }
+      // En Android, limpiar caché GATT por si el teléfono cacheó el firmware stock sin ...9a0d,
+      // y negociar MTU seguro sin abortar la conexión si falla.
+      if (Platform.isAndroid) {
+        try {
+          await device.clearGattCache();
+        } catch (_) {}
+        if (device.isConnected) {
+          try {
+            await device.requestMtu(185);
+          } catch (_) {
+            // Nuestro protocolo solo usa 4 bytes; el MTU por defecto (23) es suficiente.
+          }
+        }
+      }
 
-    // Suscribirse a notificaciones (escribe 0x0001 en el CCCD 0x2902 del ESP32).
-    if (_portCtrlChar!.properties.notify) {
-      _notifySub = _portCtrlChar!.onValueReceived.listen((raw) {
-        final frame = BlueRetroFrame.tryDecode(raw);
-        if (frame != null) {
-          _frameController.add(frame);
+      if (!device.isConnected) {
+        _connectedDevice = null;
+        throw StateError(
+          'Se perdió la conexión con el adaptador antes de descubrir los servicios GATT.',
+        );
+      }
+
+      final services = await device.discoverServices();
+      BluetoothService? brService;
+      for (final s in services) {
+        if (s.serviceUuid == _serviceGuid) {
+          brService = s;
+          break;
+        }
+      }
+
+      if (brService == null) {
+        await disconnect();
+        throw StateError(
+          'Servicio GATT de BlueRetro (${BlueRetroUuids.serviceUuid}) no encontrado en este dispositivo.',
+        );
+      }
+
+      BluetoothCharacteristic? portCtrlChar;
+      BluetoothCharacteristic? cfgCmdChar;
+      for (final c in brService.characteristics) {
+        if (c.characteristicUuid == _portCtrlGuid) {
+          portCtrlChar = c;
+        } else if (c.characteristicUuid == _cfgCmdGuid) {
+          cfgCmdChar = c;
+        }
+      }
+
+      if (portCtrlChar == null) {
+        await disconnect();
+        throw StateError(
+          'El adaptador no expone la característica de Control de Puertos (${BlueRetroUuids.portControlCharUuid}). '
+          'Verifica que tenga flasheado el firmware BlueRetro modificado.',
+        );
+      }
+
+      _portCtrlChar = portCtrlChar;
+      _cfgCmdChar = cfgCmdChar;
+
+      // Suscribirse a notificaciones (CCCD 0x2902) usando la referencia local no nula.
+      if (portCtrlChar.properties.notify && device.isConnected) {
+        _notifySub = portCtrlChar.onValueReceived.listen((raw) {
+          final frame = BlueRetroFrame.tryDecode(raw);
+          if (frame != null) {
+            _frameController.add(frame);
+          }
+        });
+        try {
+          await portCtrlChar.setNotifyValue(true);
+        } catch (_) {
+          // Si falla la suscripción CCCD, la app sigue funcionando con WRITE + READ.
+        }
+      }
+
+      // Escuchar desconexiones reales SOLO después de completar el enlace,
+      // ignorando eventos iniciales/transitorios durante _isConnecting.
+      var seenConnected = device.isConnected;
+      _connStateSub = device.connectionState.listen((state) {
+        if (state == BluetoothConnectionState.connected) {
+          seenConnected = true;
+        }
+        if (_isConnecting) {
+          return;
+        }
+        if (state == BluetoothConnectionState.disconnected && seenConnected) {
+          _clearCharacteristics();
+          _connectionController.add(state);
+        } else if (state == BluetoothConnectionState.connected) {
+          _connectionController.add(state);
         }
       });
-      await _portCtrlChar!.setNotifyValue(true);
+    } finally {
+      _isConnecting = false;
     }
   }
 
