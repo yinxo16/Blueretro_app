@@ -2,7 +2,6 @@ name: Build BlueRetro Controller (Android)
 
 on:
   push:
-    branches: [ main ]
     tags:
       - 'v*'
   workflow_dispatch:
@@ -77,16 +76,22 @@ jobs:
       - name: Publicar APK en repositorio público de Releases (Blueretro_releases)
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          SRC_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PUBLIC_REPO: yinxo16/Blueretro_releases
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "RELEASES_TOKEN no configurado; se omite la subida automática a $PUBLIC_REPO."
+            echo "::warning::Falta configurar el secret RELEASES_TOKEN en ${{ github.repository }} para publicar automáticamente el APK en $PUBLIC_REPO."
             exit 0
           fi
           TAG="${{ github.ref_name }}"
           APK_FILE=$(ls release-assets/BlueRetro_Controller_v*.apk | head -n 1)
+          TITLE=$(GH_TOKEN="$SRC_TOKEN" gh release view "$TAG" --repo "${{ github.repository }}" --json name --jq '.name // empty' 2>/dev/null || true)
+          BODY=$(GH_TOKEN="$SRC_TOKEN" gh release view "$TAG" --repo "${{ github.repository }}" --json body --jq '.body // empty' 2>/dev/null || true)
+          [ -z "$TITLE" ] && TITLE="BlueRetro Controller $TAG"
+          [ -z "$BODY" ] && BODY="Nueva versión $TAG disponible para Android."
           if gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$PUBLIC_REPO" --title "$TITLE" --notes "$BODY"
             gh release upload "$TAG" "$APK_FILE" --repo "$PUBLIC_REPO" --clobber
           else
-            gh release create "$TAG" "$APK_FILE" --repo "$PUBLIC_REPO" --title "BlueRetro Controller $TAG" --notes "Nueva versión $TAG disponible para Android."
+            gh release create "$TAG" "$APK_FILE" --repo "$PUBLIC_REPO" --title "$TITLE" --notes "$BODY"
           fi
