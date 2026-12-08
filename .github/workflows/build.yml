@@ -81,9 +81,21 @@ jobs:
           name: blueretro-ios-ipa
           path: blueretro_controller_unsigned.ipa
 
+      - name: Adjuntar IPA al Release (si es tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" blueretro_controller_unsigned.ipa --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" blueretro_controller_unsigned.ipa --repo "${{ github.repository }}" --title "$TAG" --generate-notes
+          fi
+
   publish-release:
-    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build-android.result == 'success'
-    needs: [ build-android, build-ios ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ build-android ]
     runs-on: ubuntu-latest
     steps:
       - name: Descargar APK
@@ -92,26 +104,14 @@ jobs:
           name: blueretro-android-apk
           path: release-assets
 
-      - name: Descargar IPA
-        if: needs.build-ios.result == 'success'
-        uses: actions/download-artifact@v4
-        with:
-          name: blueretro-ios-ipa
-          path: release-assets
-
-      - name: Publicar GitHub Release con APK e IPA
+      - name: Publicar APK en GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ github.ref_name }}"
-          FILES=()
           APK_FILE=$(ls release-assets/BlueRetro_Controller_v*.apk | head -n 1)
-          FILES+=("$APK_FILE")
-          if [ -f "release-assets/blueretro_controller_unsigned.ipa" ]; then
-            FILES+=("release-assets/blueretro_controller_unsigned.ipa")
-          fi
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${FILES[@]}" --repo "${{ github.repository }}" --clobber
+            gh release upload "$TAG" "$APK_FILE" --repo "${{ github.repository }}" --clobber
           else
-            gh release create "$TAG" "${FILES[@]}" --repo "${{ github.repository }}" --title "$TAG" --generate-notes
+            gh release create "$TAG" "$APK_FILE" --repo "${{ github.repository }}" --title "$TAG" --generate-notes
           fi
