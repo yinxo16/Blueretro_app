@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -20,7 +22,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final AppUpdateService _updateService = AppUpdateService();
-  String _appVersion = '1.2.0';
+  String _appVersion = '1.2.1';
   bool _checkingUpdates = false;
 
   @override
@@ -55,12 +57,13 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         );
       }
-    } catch (_) {
+    } catch (e) {
       if (!silent && mounted) {
+        final msg = e is HttpException
+            ? e.message
+            : 'No se pudo comprobar actualizaciones. Revisa tu conexión.';
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('No se pudo comprobar actualizaciones. Revisa tu conexión.'),
-          ),
+          SnackBar(content: Text(msg)),
         );
       }
     } finally {

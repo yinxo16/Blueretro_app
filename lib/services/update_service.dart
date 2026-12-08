@@ -32,7 +32,7 @@ class AppUpdateInfo {
 class AppUpdateService {
   AppUpdateService({
     this.repoOwner = 'yinxo16',
-    this.repoName = 'Blueretro_app',
+    this.repoName = 'Blueretro_releases',
   });
 
   final String repoOwner;
@@ -45,13 +45,13 @@ class AppUpdateService {
         '/repos/$repoOwner/$repoName/releases/latest',
       );
 
-  /// Devuelve la versión actual instalada (ej. `1.1.0`).
+  /// Devuelve la versión actual instalada (ej. `1.2.1`).
   Future<String> getCurrentVersion() async {
     try {
       final info = await PackageInfo.fromPlatform();
       return info.version;
     } catch (_) {
-      return '1.1.0';
+      return '1.2.1';
     }
   }
 
@@ -67,16 +67,32 @@ class AppUpdateService {
       final req = await client.getUrl(_latestReleaseUri);
       req.headers.set(HttpHeaders.userAgentHeader, 'BlueRetro-Controller-App');
       req.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
+      req.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
 
       final res = await req.close().timeout(const Duration(seconds: 12));
+      if (res.statusCode == HttpStatus.notFound) {
+        throw HttpException(
+          'No hay versiones publicadas accesibles en $repoOwner/$repoName (HTTP 404).',
+          uri: _latestReleaseUri,
+        );
+      }
+      if (res.statusCode == HttpStatus.forbidden) {
+        throw HttpException(
+          'Límite de consultas de GitHub alcanzado (HTTP 403). Intenta de nuevo en unos minutos.',
+          uri: _latestReleaseUri,
+        );
+      }
       if (res.statusCode != HttpStatus.ok) {
-        return null;
+        throw HttpException(
+          'Error al consultar actualizaciones en GitHub (HTTP ${res.statusCode}).',
+          uri: _latestReleaseUri,
+        );
       }
 
       final bodyText = await res.transform(utf8.decoder).join();
       final json = jsonDecode(bodyText);
       if (json is! Map<String, dynamic>) {
-        return null;
+        throw const FormatException('Respuesta inválida del servidor de releases.');
       }
 
       return parseReleaseJson(

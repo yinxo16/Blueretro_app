@@ -2,6 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:blueretro_controller/services/update_service.dart';
 
 void main() {
+  group('AppUpdateService defaults', () {
+    test('uses public releases repository by default', () {
+      final service = AppUpdateService();
+      expect(service.repoOwner, 'yinxo16');
+      expect(service.repoName, 'Blueretro_releases');
+    });
+  });
+
   group('AppUpdateService version comparison', () {
     test('detects newer semver versions accurately', () {
       expect(AppUpdateService.isNewerVersion('1.2.0', '1.1.0'), isTrue);

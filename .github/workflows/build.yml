@@ -62,7 +62,7 @@ jobs:
           name: blueretro-android-apk
           path: release-assets
 
-      - name: Publicar APK en GitHub Release
+      - name: Publicar APK en GitHub Release (repo principal)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -72,4 +72,18 @@ jobs:
             gh release upload "$TAG" "$APK_FILE" --repo "${{ github.repository }}" --clobber
           else
             gh release create "$TAG" "$APK_FILE" --repo "${{ github.repository }}" --title "$TAG" --generate-notes
+          fi
+
+      - name: Publicar APK en repositorio público de Releases (Blueretro_releases)
+        if: ${{ secrets.RELEASES_TOKEN != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          PUBLIC_REPO: yinxo16/Blueretro_releases
+        run: |
+          TAG="${{ github.ref_name }}"
+          APK_FILE=$(ls release-assets/BlueRetro_Controller_v*.apk | head -n 1)
+          if gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_FILE" --repo "$PUBLIC_REPO" --clobber
+          else
+            gh release create "$TAG" "$APK_FILE" --repo "$PUBLIC_REPO" --title "BlueRetro Controller $TAG" --notes "Nueva versión $TAG disponible para Android."
           fi
