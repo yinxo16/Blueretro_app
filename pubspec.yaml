@@ -18,7 +18,8 @@ dependencies:
   provider: ^6.1.2
   shared_preferences: ^2.3.5
   url_launcher: ^6.3.1
-  usb_serial: ^0.5.2
+  usb_serial:
+    path: packages/usb_serial
 
 dev_dependencies:
   flutter_test:
