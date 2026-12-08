@@ -1,4 +1,4 @@
-name: Build BlueRetro Controller (Android & iOS)
+name: Build BlueRetro Controller (Android)
 
 on:
   push:
@@ -50,48 +50,6 @@ jobs:
           path: |
             build/app/outputs/flutter-apk/app-release.apk
             BlueRetro_Controller_v*.apk
-
-  build-ios:
-    runs-on: macos-latest
-    steps:
-      - name: Clonar repositorio
-        run: git clone --depth 1 -b "${{ github.ref_name }}" https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git .
-
-      - name: Configurar Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: 'stable'
-          cache: true
-
-      - name: Instalar dependencias
-        run: flutter pub get
-
-      - name: Compilar iOS (sin firma)
-        run: flutter build ios --release --no-codesign
-
-      - name: Empaquetar IPA
-        run: |
-          mkdir -p Payload
-          cp -r build/ios/iphoneos/Runner.app Payload/
-          zip -r -9 blueretro_controller_unsigned.ipa Payload
-
-      - name: Subir IPA
-        uses: actions/upload-artifact@v4
-        with:
-          name: blueretro-ios-ipa
-          path: blueretro_controller_unsigned.ipa
-
-      - name: Adjuntar IPA al Release (si es tag)
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="${{ github.ref_name }}"
-          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "$TAG" blueretro_controller_unsigned.ipa --repo "${{ github.repository }}" --clobber
-          else
-            gh release create "$TAG" blueretro_controller_unsigned.ipa --repo "${{ github.repository }}" --title "$TAG" --generate-notes
-          fi
 
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
