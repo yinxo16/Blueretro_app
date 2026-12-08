@@ -17,10 +17,12 @@ class BlueRetroBleService {
   static final Guid _legacyAdvGuid = Guid(BlueRetroUuids.legacyAdvServiceUuid);
   static final Guid _portCtrlGuid = Guid(BlueRetroUuids.portControlCharUuid);
   static final Guid _cfgCmdGuid = Guid(BlueRetroUuids.cfgCmdCharUuid);
+  static final Guid _otaDataGuid = Guid(BlueRetroUuids.otaDataCharUuid);
 
   BluetoothDevice? _connectedDevice;
   BluetoothCharacteristic? _portCtrlChar;
   BluetoothCharacteristic? _cfgCmdChar;
+  BluetoothCharacteristic? _otaDataChar;
   bool _isConnecting = false;
 
   StreamSubscription<List<int>>? _notifySub;
@@ -43,9 +45,16 @@ class BlueRetroBleService {
 
   BluetoothDevice? get connectedDevice => _connectedDevice;
   bool get isConnected =>
+      (_connectedDevice?.isConnected ?? false) &&
+      (_portCtrlChar != null || _otaDataChar != null);
+  bool get supportsPortControl =>
       (_connectedDevice?.isConnected ?? false) && _portCtrlChar != null;
-  bool get supportsPortControl => _portCtrlChar != null;
-  bool get supportsCfgCommands => _cfgCmdChar != null;
+  bool get supportsCfgCommands =>
+      (_connectedDevice?.isConnected ?? false) && _cfgCmdChar != null;
+  bool get supportsBleOta =>
+      (_connectedDevice?.isConnected ?? false) &&
+      _cfgCmdChar != null &&
+      _otaDataChar != null;
 
   /// Solicita los permisos BLE necesarios según plataforma (Android 12+, Android <=11, iOS).
   Future<bool> ensurePermissions() async {
@@ -234,27 +243,34 @@ class BlueRetroBleService {
 
       BluetoothCharacteristic? portCtrlChar;
       BluetoothCharacteristic? cfgCmdChar;
+      BluetoothCharacteristic? otaDataChar;
       for (final c in brService.characteristics) {
         if (c.characteristicUuid == _portCtrlGuid) {
           portCtrlChar = c;
         } else if (c.characteristicUuid == _cfgCmdGuid) {
           cfgCmdChar = c;
+        } else if (c.characteristicUuid == _otaDataGuid) {
+          otaDataChar = c;
         }
       }
 
-      if (portCtrlChar == null) {
+      if (portCtrlChar == null && otaDataChar == null) {
         await disconnect();
         throw StateError(
-          'El adaptador no expone la característica de Control de Puertos (${BlueRetroUuids.portControlCharUuid}). '
-          'Verifica que tenga flasheado el firmware BlueRetro modificado.',
+          'El adaptador no expone las características esperadas de BlueRetro.',
         );
       }
 
       _portCtrlChar = portCtrlChar;
       _cfgCmdChar = cfgCmdChar;
+      _otaDataChar = otaDataChar;
 
-      // Suscribirse a notificaciones (CCCD 0x2902) usando la referencia local no nula.
-      if (portCtrlChar.properties.notify && device.isConnected) {
+      // Suscribirse a notificaciones (CCCD 0x2902) si el adaptador tiene la
+      // característica modificada de control de puertos. Si es un BlueRetro stock
+      // (sin ...9a0d), igual se permite la conexión para flashearlo vía BLE OTA.
+      if (portCtrlChar != null &&
+          portCtrlChar.properties.notify &&
+          device.isConnected) {
         _notifySub = portCtrlChar.onValueReceived.listen((raw) {
           final frame = BlueRetroFrame.tryDecode(raw);
           if (frame != null) {
@@ -318,6 +334,7 @@ class BlueRetroBleService {
   void _clearCharacteristics() {
     _portCtrlChar = null;
     _cfgCmdChar = null;
+    _otaDataChar = null;
   }
 
   /// Envía la trama de 4 bytes `[0x02, puerto, estado, preajuste]` al ESP32.
@@ -440,10 +457,97 @@ class BlueRetroBleService {
     });
   }
 
+  /// Actualiza el firmware de BlueRetro de forma inalámbrica mediante el
+  /// protocolo BLE OTA nativo de BlueRetro (`0xA5` -> `...9a08` -> `0x5A`).
+  Future<void> flashFirmwareOta({
+    required List<int> firmwareBytes,
+    required void Function(double progress, String status) onProgress,
+    bool Function()? isCancelled,
+  }) {
+    return _enqueue<void>(() async {
+      final device = _connectedDevice;
+      final cfgChar = _cfgCmdChar;
+      final otaChar = _otaDataChar;
+
+      if (device == null || !device.isConnected || cfgChar == null || otaChar == null) {
+        throw StateError(
+          'Conecta primero un adaptador BlueRetro por BLE para usar la actualización OTA.',
+        );
+      }
+
+      onProgress(0.0, 'Iniciando sesión OTA en el ESP32...');
+      await cfgChar.write(
+        <int>[BlueRetroUuids.cfgCmdOtaStart],
+        withoutResponse: false,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+
+      final negotiatedMtu = device.mtuNow;
+      final chunkSize = (negotiatedMtu > 23)
+          ? (negotiatedMtu - 3).clamp(20, 240)
+          : 20;
+
+      final total = firmwareBytes.length;
+      var offset = 0;
+      var abortedSent = false;
+
+      try {
+        while (offset < total) {
+          if (isCancelled?.call() ?? false) {
+            onProgress(offset / total, 'Cancelando OTA...');
+            abortedSent = true;
+            await cfgChar.write(
+              <int>[BlueRetroUuids.cfgCmdOtaAbort],
+              withoutResponse: false,
+            );
+            throw StateError('Actualización OTA cancelada por el usuario.');
+          }
+
+          if (!device.isConnected) {
+            throw StateError('Se perdió la conexión BLE durante el flasheo OTA.');
+          }
+
+          final end = (offset + chunkSize > total) ? total : offset + chunkSize;
+          final chunk = firmwareBytes.sublist(offset, end);
+
+          await otaChar.write(chunk, withoutResponse: false);
+          offset = end;
+
+          final pct = offset / total;
+          final kbSent = (offset / 1024).toStringAsFixed(0);
+          final kbTotal = (total / 1024).toStringAsFixed(0);
+          onProgress(
+            pct,
+            'Enviando firmware por BLE: $kbSent / $kbTotal KB (${(pct * 100).toStringAsFixed(0)}%)',
+          );
+        }
+
+        onProgress(0.99, 'Finalizando OTA y reiniciando ESP32...');
+        await cfgChar.write(
+          <int>[BlueRetroUuids.cfgCmdOtaEnd],
+          withoutResponse: false,
+        );
+        onProgress(1.0, '¡Firmware actualizado! El ESP32 se está reiniciando.');
+      } catch (e) {
+        if (!abortedSent && device.isConnected) {
+          try {
+            await cfgChar.write(
+              <int>[BlueRetroUuids.cfgCmdOtaAbort],
+              withoutResponse: false,
+            );
+          } catch (_) {}
+        }
+        rethrow;
+      }
+    });
+  }
+
   BluetoothCharacteristic _requirePortCtrlChar() {
     final char = _portCtrlChar;
-    if (char == null || !isConnected) {
-      throw StateError('No hay ningún adaptador BlueRetro conectado.');
+    if (char == null || !supportsPortControl) {
+      throw StateError(
+        'El adaptador conectado no tiene el firmware modificado con control de puertos.',
+      );
     }
     return char;
   }

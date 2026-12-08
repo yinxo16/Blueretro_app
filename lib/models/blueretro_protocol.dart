@@ -23,13 +23,19 @@ class BlueRetroUuids {
   static const String portControlCharUuid =
       '56830f56-5180-fab0-314b-2fa176799a0d';
 
-  /// Característica existente BR_CFG_CMD (versión de FW, nombre, reinicio ESP32).
+  /// Característica existente BR_CFG_CMD (versión de FW, nombre, reinicio ESP32, OTA).
   static const String cfgCmdCharUuid = '56830f56-5180-fab0-314b-2fa176799a07';
+
+  /// Característica existente BR_OTA_FW_DATA para subir firmware vía BLE OTA.
+  static const String otaDataCharUuid = '56830f56-5180-fab0-314b-2fa176799a08';
 
   /// Comandos de BR_CFG_CMD (main/bluetooth/att_cfg.c).
   static const int cfgCmdGetFwVer = 0x02;
   static const int cfgCmdGetFwName = 0x07;
   static const int cfgCmdSysReset = 0x38;
+  static const int cfgCmdOtaEnd = 0x5A;
+  static const int cfgCmdOtaStart = 0xA5;
+  static const int cfgCmdOtaAbort = 0xDE;
 }
 
 /// Comandos del protocolo de 4 bytes (Byte 0).

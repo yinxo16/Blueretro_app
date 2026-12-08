@@ -78,6 +78,8 @@ class BlueRetroProvider extends ChangeNotifier {
   bool get strictServiceFilter => _strictServiceFilter;
   bool get autoReconnect => _autoReconnect;
   bool get canResetAdapter => isConnected && _ble.supportsCfgCommands;
+  bool get supportsPortControl => isConnected && _ble.supportsPortControl;
+  bool get supportsBleOta => isConnected && _ble.supportsBleOta;
 
   String? get connectedDeviceName => _connectedDeviceName;
   String? get connectedDeviceId => _connectedDeviceId;
@@ -325,6 +327,12 @@ class BlueRetroProvider extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    if (!supportsPortControl) {
+      _errorMessage =
+          'Este adaptador tiene BlueRetro original. Ve a "Flashear ESP32" > "BLE (OTA)" para instalar el firmware modificado.';
+      notifyListeners();
+      return;
+    }
 
     final previous = _ports[portIndex];
     _errorMessage = null;
@@ -413,16 +421,37 @@ class BlueRetroProvider extends ChangeNotifier {
     }
   }
 
+  /// Flashea `BlueRetro_hw1_universal.bin` inalámbricamente mediante BLE OTA.
+  Future<void> flashFirmwareBleOta({
+    required List<int> firmwareBytes,
+    required void Function(double progress, String status) onProgress,
+    bool Function()? isCancelled,
+  }) async {
+    if (!supportsBleOta) {
+      throw StateError(
+        'Conecta primero un adaptador BlueRetro por BLE para usar la actualización inalámbrica.',
+      );
+    }
+    _reconnectTimer?.cancel();
+    await _ble.flashFirmwareOta(
+      firmwareBytes: firmwareBytes,
+      onProgress: onProgress,
+      isCancelled: isCancelled,
+    );
+  }
+
   Future<void> _syncFromAdapter() async {
-    for (var i = 0; i < PortCtrlCmd.maxPorts; i++) {
-      if (!_ble.isConnected) break;
-      try {
-        final frame = await _ble.queryPortStatus(i);
-        if (frame != null) {
-          _applyFrameToState(frame);
+    if (_ble.supportsPortControl) {
+      for (var i = 0; i < PortCtrlCmd.maxPorts; i++) {
+        if (!_ble.isConnected) break;
+        try {
+          final frame = await _ble.queryPortStatus(i);
+          if (frame != null) {
+            _applyFrameToState(frame);
+          }
+        } catch (_) {
+          // Continuar sincronizando los demás puertos si uno falla.
         }
-      } catch (_) {
-        // Continuar sincronizando los demás puertos si uno falla.
       }
     }
 

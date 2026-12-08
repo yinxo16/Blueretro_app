@@ -7,6 +7,7 @@ import '../widgets/connection_banner.dart';
 import '../widgets/port_card.dart';
 import '../widgets/profiles_sheet.dart';
 import '../widgets/update_dialog.dart';
+import 'flash_esp32_screen.dart';
 import 'scanner_sheet.dart';
 
 /// Vista principal de control de los 4 puertos del adaptador BlueRetro.
@@ -19,7 +20,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final AppUpdateService _updateService = AppUpdateService();
-  String _appVersion = '1.1.0';
+  String _appVersion = '1.2.0';
   bool _checkingUpdates = false;
 
   @override
@@ -88,6 +89,14 @@ class _HomeScreenState extends State<HomeScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (_) => const ProfilesSheet(),
+    );
+  }
+
+  void _openFlashScreen(BuildContext context, {int? initialTab}) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => FlashEsp32Screen(initialTab: initialTab),
+      ),
     );
   }
 
@@ -210,11 +219,16 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             actions: [
               IconButton(
+                tooltip: 'Flashear ESP32',
+                icon: const Icon(Icons.memory_rounded),
+                onPressed: () => _openFlashScreen(context),
+              ),
+              IconButton(
                 tooltip: 'Perfiles favoritos',
                 icon: const Icon(Icons.bookmarks_outlined),
                 onPressed: () => _openProfiles(context),
               ),
-              if (provider.isConnected)
+              if (provider.supportsPortControl)
                 IconButton(
                   tooltip: 'Sincronizar estado P1–P4',
                   icon: const Icon(Icons.sync_rounded),
@@ -224,6 +238,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 onSelected: (value) {
                   if (value == 'scan') {
                     _openScanner(context);
+                  } else if (value == 'flash') {
+                    _openFlashScreen(context);
                   } else if (value == 'update') {
                     _checkForUpdates(silent: false);
                   } else if (value == 'info') {
@@ -239,6 +255,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       dense: true,
                       leading: Icon(Icons.bluetooth_searching),
                       title: Text('Escanear adaptadores'),
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'flash',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.memory_rounded),
+                      title: Text('Flashear ESP32'),
                     ),
                   ),
                   const PopupMenuItem(
@@ -276,6 +300,47 @@ class _HomeScreenState extends State<HomeScreen> {
                 ConnectionBanner(
                   onOpenScanner: () => _openScanner(context),
                 ),
+                if (provider.supportsBleOta && !provider.supportsPortControl)
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: Colors.amber.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.system_update_alt_rounded,
+                          color: Colors.amber,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Text(
+                            'BlueRetro original detectado. Flashea el firmware modificado por BLE OTA para controlar los puertos.',
+                            style: TextStyle(fontSize: 12.5),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
+                          onPressed: () =>
+                              _openFlashScreen(context, initialTab: 1),
+                          child: const Text('Flashear'),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (provider.errorMessage != null)
                   Container(
                     margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -350,7 +415,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         final port = provider.ports[index];
                         return PortCard(
                           config: port,
-                          enabled: provider.isConnected,
+                          enabled: provider.supportsPortControl,
                           busy: provider.isPortBusy(index),
                           onToggleBluetooth: (btOn) =>
                               provider.togglePortMode(index, btOn),

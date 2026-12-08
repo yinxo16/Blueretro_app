@@ -32,6 +32,9 @@ jobs:
       - name: Instalar dependencias
         run: flutter pub get
 
+      - name: Ejecutar pruebas unitarias
+        run: flutter test test/blueretro_protocol_test.dart test/update_service_test.dart test/esp32_usb_flasher_test.dart
+
       - name: Compilar APK (ARM64)
         run: flutter build apk --release --target-platform android-arm64 --android-skip-build-dependency-validation
 
@@ -107,8 +110,8 @@ jobs:
           if [ -f "release-assets/blueretro_controller_unsigned.ipa" ]; then
             FILES+=("release-assets/blueretro_controller_unsigned.ipa")
           fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${FILES[@]}" --clobber
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --repo "${{ github.repository }}" --clobber
           else
-            gh release create "$TAG" "${FILES[@]}" --title "$TAG" --generate-notes
+            gh release create "$TAG" "${FILES[@]}" --repo "${{ github.repository }}" --title "$TAG" --generate-notes
           fi
