@@ -19,7 +19,56 @@ class Esp32FlashSegment {
   String get offsetHex => '0x${offset.toRadixString(16)}';
 }
 
-/// Conjunto completo de archivos BlueRetro HW1 Universal embebidos en el APK
+/// Variantes de firmware BlueRetro HW1 embebidas en la app.
+///
+/// Todas incluyen el protocolo de control de puertos BLE (`...9a0d`), modo
+/// Hi-Z por software y persistencia en NVS.
+enum BlueRetroFirmwareTarget {
+  universal(
+    label: 'Universal (Todas las consolas)',
+    shortLabel: 'Universal',
+    subtitle: 'Autodetección HW1 (N64, GameCube, PS1, PS2 y más)',
+    fileName: 'BlueRetro_hw1_universal.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_universal.bin',
+  ),
+  n64(
+    label: 'Nintendo 64 (N64)',
+    shortLabel: 'N64',
+    subtitle: 'Firmware dedicado HW1 para Nintendo 64',
+    fileName: 'BlueRetro_hw1_n64.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_n64.bin',
+  ),
+  gamecube(
+    label: 'GameCube (GC)',
+    shortLabel: 'GameCube',
+    subtitle: 'Firmware dedicado HW1 para Nintendo GameCube',
+    fileName: 'BlueRetro_hw1_gamecube.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_gamecube.bin',
+  ),
+  playstation(
+    label: 'PlayStation 1 / PlayStation 2',
+    shortLabel: 'PS1 / PS2',
+    subtitle: 'Firmware dedicado HW1 para PS1 y PS2',
+    fileName: 'BlueRetro_hw1_playstation.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_playstation.bin',
+  );
+
+  const BlueRetroFirmwareTarget({
+    required this.label,
+    required this.shortLabel,
+    required this.subtitle,
+    required this.fileName,
+    required this.assetPath,
+  });
+
+  final String label;
+  final String shortLabel;
+  final String subtitle;
+  final String fileName;
+  final String assetPath;
+}
+
+/// Conjunto completo de archivos BlueRetro HW1 embebidos en el APK
 /// (mismas direcciones de `build/flash_args` de ESP-IDF).
 class BlueRetroFirmwareBundle {
   BlueRetroFirmwareBundle._();
@@ -27,7 +76,7 @@ class BlueRetroFirmwareBundle {
   static const String appAssetPath =
       'assets/firmware/BlueRetro_hw1_universal.bin';
 
-  static const List<Esp32FlashSegment> fullFlashSegments = [
+  static const List<Esp32FlashSegment> commonSegments = [
     Esp32FlashSegment(
       name: 'Bootloader',
       assetPath: 'assets/firmware/bootloader.bin',
@@ -43,12 +92,28 @@ class BlueRetroFirmwareBundle {
       assetPath: 'assets/firmware/ota_data_initial.bin',
       offset: 0xD000,
     ),
-    Esp32FlashSegment(
-      name: 'BlueRetro HW1 Universal',
-      assetPath: appAssetPath,
-      offset: 0x10000,
-    ),
   ];
+
+  static List<Esp32FlashSegment> fullFlashSegmentsFor(
+    BlueRetroFirmwareTarget target,
+  ) {
+    return [
+      ...commonSegments,
+      Esp32FlashSegment(
+        name: 'BlueRetro HW1 · ${target.shortLabel}',
+        assetPath: target.assetPath,
+        offset: 0x10000,
+      ),
+    ];
+  }
+
+  static List<Esp32FlashSegment> get fullFlashSegments =>
+      fullFlashSegmentsFor(BlueRetroFirmwareTarget.universal);
+
+  static List<String> get allAssetPaths => [
+        for (final s in commonSegments) s.assetPath,
+        for (final t in BlueRetroFirmwareTarget.values) t.assetPath,
+      ];
 
   static Future<Uint8List> loadAsset(String path) async {
     final bd = await rootBundle.load(path);
@@ -265,9 +330,10 @@ class Esp32UsbFlasher {
     return UsbSerial.listDevices();
   }
 
-  /// Flashea todos los archivos de BlueRetro HW1 Universal en el ESP32 conectado.
+  /// Flashea los archivos de BlueRetro HW1 seleccionados ([target]) en el ESP32.
   Future<void> flashBlueRetro({
     required UsbDevice device,
+    BlueRetroFirmwareTarget target = BlueRetroFirmwareTarget.universal,
     int flashBaudRate = 460800,
     required void Function(double progress, String status) onProgress,
     required void Function(String line) onLog,
@@ -277,97 +343,14 @@ class Esp32UsbFlasher {
     StreamSubscription<Uint8List>? rxSub;
 
     try {
-      onProgress(0.0, 'Abriendo puerto USB-Serie...');
-      onLog('Conectando a ${device.productName ?? 'ESP32 USB'} (VID:${device.vid?.toRadixString(16)} PID:${device.pid?.toRadixString(16)})...');
-
-      port = await device.create();
-      if (port == null) {
-        throw StateError('No se pudo crear el puerto USB-Serie. Verifica el permiso USB.');
-      }
-
-      final opened = await port.open();
-      if (!opened) {
-        throw StateError('No se pudo abrir el puerto USB-Serie.');
-      }
-
-      await port.setFlowControl(UsbPort.FLOW_CONTROL_OFF);
-      await port.setPortParameters(
-        115200,
-        UsbPort.DATABITS_8,
-        UsbPort.STOPBITS_1,
-        UsbPort.PARITY_NONE,
+      final session = await _openAndSyncBootloader(
+        device: device,
+        onProgress: onProgress,
+        onLog: onLog,
+        isCancelled: isCancelled,
       );
-
-      _decoder.reset();
-      _frameQueue.clear();
-      rxSub = port.inputStream?.listen((chunk) {
-        for (final frame in _decoder.addBytes(chunk)) {
-          if (_frameWaiter != null && !_frameWaiter!.isCompleted) {
-            final waiter = _frameWaiter!;
-            _frameWaiter = null;
-            waiter.complete(frame);
-          } else {
-            _frameQueue.add(frame);
-          }
-        }
-      });
-
-      // Secuencia clásica de auto-reset DTR/RTS para entrar en modo bootloader.
-      onProgress(0.02, 'Entrando en modo bootloader del ESP32...');
-      onLog('Enviando secuencia DTR/RTS (si no sincroniza, mantén presionado BOOT en tu ESP32)...');
-      await _enterBootloader(port);
-
-      // Sincronizar con el ROM Bootloader (hasta 12 intentos).
-      var synced = false;
-      for (var attempt = 1; attempt <= 12; attempt++) {
-        if (isCancelled?.call() ?? false) {
-          throw StateError('Flasheo cancelado por el usuario.');
-        }
-        onLog('Sincronizando con ESP32 (intento $attempt/12)...');
-        if (attempt == 5 || attempt == 9) {
-          await _enterBootloader(port);
-        }
-        try {
-          _clearRxQueue();
-          await _sendCommand(
-            port,
-            opcode: Esp32RomProtocol.cmdSync,
-            data: Esp32RomProtocol.syncPayload(),
-            timeout: const Duration(milliseconds: 450),
-          );
-          // Drenar las 7 respuestas adicionales de SYNC del ROM ESP32.
-          await Future<void>.delayed(const Duration(milliseconds: 120));
-          _clearRxQueue();
-          synced = true;
-          break;
-        } catch (_) {
-          await Future<void>.delayed(const Duration(milliseconds: 150));
-        }
-      }
-
-      if (!synced) {
-        throw StateError(
-          'No respondió el bootloader del ESP32. Desconecta/reconecta el cable OTG o mantén presionado el botón BOOT mientras inicias el flasheo.',
-        );
-      }
-
-      onLog('¡ESP32 sincronizado en modo bootloader!');
-      onProgress(0.06, 'Configurando memoria Flash SPI...');
-
-      // Adjuntar pines SPI Flash por defecto (obligatorio en ESP32 ROM).
-      await _sendCommand(
-        port,
-        opcode: Esp32RomProtocol.cmdSpiAttach,
-        data: Esp32RomProtocol.spiAttachPayload(),
-        timeout: const Duration(seconds: 3),
-      );
-      await _sendCommand(
-        port,
-        opcode: Esp32RomProtocol.cmdSpiSetParams,
-        data: Esp32RomProtocol.spiSetParamsPayload(),
-        timeout: const Duration(seconds: 3),
-      );
-      onLog('SPI Flash configurada (4 MB).');
+      port = session.port;
+      rxSub = session.rxSub;
 
       // Subir velocidad opcionalmente si se seleccionó > 115200.
       if (flashBaudRate > 115200) {
@@ -399,16 +382,18 @@ class Esp32UsbFlasher {
         }
       }
 
-      // Cargar los 4 binarios embebidos y calcular total de bloques.
+      // Cargar los 4 binarios embebidos para la consola seleccionada.
+      final segments = BlueRetroFirmwareBundle.fullFlashSegmentsFor(target);
       final loaded = <(Esp32FlashSegment, Uint8List)>[];
       var totalBlocks = 0;
-      for (final seg in BlueRetroFirmwareBundle.fullFlashSegments) {
+      for (final seg in segments) {
         final bytes = await BlueRetroFirmwareBundle.loadAsset(seg.assetPath);
         loaded.add((seg, bytes));
         totalBlocks += (bytes.length + Esp32RomProtocol.flashWriteSize - 1) ~/
             Esp32RomProtocol.flashWriteSize;
       }
 
+      onLog('Firmware seleccionado: ${target.label} (${target.fileName}).');
       var blocksWritten = 0;
 
       for (final (seg, bytes) in loaded) {
@@ -506,13 +491,214 @@ class Esp32UsbFlasher {
       }
 
       await _hardReset(port);
-      onLog('¡Flasheo completado! El ESP32 arrancó con BlueRetro HW1 Universal.');
-      onProgress(1.0, '¡Flasheo completado con éxito!');
+      onLog('¡Flasheo completado! El ESP32 arrancó con BlueRetro HW1 (${target.shortLabel}).');
+      onProgress(1.0, '¡Flasheo de ${target.shortLabel} completado con éxito!');
     } finally {
       await rxSub?.cancel();
       try {
         await port?.close();
       } catch (_) {}
+    }
+  }
+
+  /// Formatea y borra por completo la memoria flash SPI del ESP32 (4 MB por defecto),
+  /// eliminando BlueRetro, bootloader, tabla de particiones, NVS y mandos guardados.
+  Future<void> eraseFlash({
+    required UsbDevice device,
+    int flashSizeBytes = 4 * 1024 * 1024,
+    int chunkSizeBytes = 256 * 1024,
+    required void Function(double progress, String status) onProgress,
+    required void Function(String line) onLog,
+    bool Function()? isCancelled,
+  }) async {
+    UsbPort? port;
+    StreamSubscription<Uint8List>? rxSub;
+
+    try {
+      final session = await _openAndSyncBootloader(
+        device: device,
+        flashSizeBytes: flashSizeBytes,
+        onProgress: onProgress,
+        onLog: onLog,
+        isCancelled: isCancelled,
+      );
+      port = session.port;
+      rxSub = session.rxSub;
+
+      final totalChunks = (flashSizeBytes + chunkSizeBytes - 1) ~/ chunkSizeBytes;
+      final totalMb = (flashSizeBytes / (1024 * 1024)).toStringAsFixed(0);
+      onLog('Iniciando borrado completo de Flash ($totalMb MB en $totalChunks bloques de ${chunkSizeBytes ~/ 1024} KB)...');
+
+      for (var i = 0; i < totalChunks; i++) {
+        if (isCancelled?.call() ?? false) {
+          throw StateError('Formateo cancelado por el usuario.');
+        }
+
+        final offset = i * chunkSizeBytes;
+        final remaining = flashSizeBytes - offset;
+        final eraseLen = remaining < chunkSizeBytes ? remaining : chunkSizeBytes;
+        final numBlocks =
+            (eraseLen + Esp32RomProtocol.flashWriteSize - 1) ~/
+                Esp32RomProtocol.flashWriteSize;
+        final offHex = '0x${offset.toRadixString(16).padLeft(6, '0')}';
+
+        final pct = 0.08 + (i / totalChunks) * 0.88;
+        onProgress(
+          pct,
+          'Borrando flash $offHex (${i + 1}/$totalChunks)...',
+        );
+        onLog('Borrando región $offHex (${eraseLen ~/ 1024} KB)...');
+
+        await _sendCommand(
+          port,
+          opcode: Esp32RomProtocol.cmdFlashBegin,
+          data: Esp32RomProtocol.flashBeginPayload(
+            eraseSize: eraseLen,
+            numBlocks: numBlocks,
+            blockSize: Esp32RomProtocol.flashWriteSize,
+            offset: offset,
+          ),
+          timeout: const Duration(seconds: 20),
+        );
+      }
+
+      onProgress(0.98, 'Finalizando formateo del ESP32...');
+      try {
+        await _sendCommand(
+          port,
+          opcode: Esp32RomProtocol.cmdFlashEnd,
+          data: Esp32RomProtocol.flashEndPayload(reboot: false),
+          timeout: const Duration(seconds: 3),
+        );
+      } catch (_) {}
+
+      await _hardReset(port);
+      onLog('✓ Flash borrada por completo ($totalMb MB en 0xFF). BlueRetro fue eliminado del ESP32.');
+      onProgress(1.0, '¡ESP32 formateado con éxito! Memoria flash vacía.');
+    } finally {
+      await rxSub?.cancel();
+      try {
+        await port?.close();
+      } catch (_) {}
+    }
+  }
+
+  Future<({UsbPort port, StreamSubscription<Uint8List>? rxSub})>
+      _openAndSyncBootloader({
+    required UsbDevice device,
+    int flashSizeBytes = 4 * 1024 * 1024,
+    required void Function(double progress, String status) onProgress,
+    required void Function(String line) onLog,
+    bool Function()? isCancelled,
+  }) async {
+    onProgress(0.0, 'Abriendo puerto USB-Serie...');
+    onLog(
+      'Conectando a ${device.productName ?? 'ESP32 USB'} (VID:${device.vid?.toRadixString(16)} PID:${device.pid?.toRadixString(16)})...',
+    );
+
+    final port = await device.create();
+    if (port == null) {
+      throw StateError(
+        'No se pudo crear el puerto USB-Serie. Verifica el permiso USB.',
+      );
+    }
+
+    final opened = await port.open();
+    if (!opened) {
+      throw StateError('No se pudo abrir el puerto USB-Serie.');
+    }
+
+    await port.setFlowControl(UsbPort.FLOW_CONTROL_OFF);
+    await port.setPortParameters(
+      115200,
+      UsbPort.DATABITS_8,
+      UsbPort.STOPBITS_1,
+      UsbPort.PARITY_NONE,
+    );
+
+    _decoder.reset();
+    _frameQueue.clear();
+    final rxSub = port.inputStream?.listen((chunk) {
+      for (final frame in _decoder.addBytes(chunk)) {
+        if (_frameWaiter != null && !_frameWaiter!.isCompleted) {
+          final waiter = _frameWaiter!;
+          _frameWaiter = null;
+          waiter.complete(frame);
+        } else {
+          _frameQueue.add(frame);
+        }
+      }
+    });
+
+    try {
+      // Secuencia clásica de auto-reset DTR/RTS para entrar en modo bootloader.
+      onProgress(0.02, 'Entrando en modo bootloader del ESP32...');
+      onLog(
+        'Enviando secuencia DTR/RTS (si no sincroniza, mantén presionado BOOT en tu ESP32)...',
+      );
+      await _enterBootloader(port);
+
+      // Sincronizar con el ROM Bootloader (hasta 12 intentos).
+      var synced = false;
+      for (var attempt = 1; attempt <= 12; attempt++) {
+        if (isCancelled?.call() ?? false) {
+          throw StateError('Operación cancelada por el usuario.');
+        }
+        onLog('Sincronizando con ESP32 (intento $attempt/12)...');
+        if (attempt == 5 || attempt == 9) {
+          await _enterBootloader(port);
+        }
+        try {
+          _clearRxQueue();
+          await _sendCommand(
+            port,
+            opcode: Esp32RomProtocol.cmdSync,
+            data: Esp32RomProtocol.syncPayload(),
+            timeout: const Duration(milliseconds: 450),
+          );
+          // Drenar las 7 respuestas adicionales de SYNC del ROM ESP32.
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+          _clearRxQueue();
+          synced = true;
+          break;
+        } catch (_) {
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+        }
+      }
+
+      if (!synced) {
+        throw StateError(
+          'No respondió el bootloader del ESP32. Desconecta/reconecta el cable OTG o mantén presionado el botón BOOT mientras inicias el proceso.',
+        );
+      }
+
+      onLog('¡ESP32 sincronizado en modo bootloader!');
+      onProgress(0.06, 'Configurando memoria Flash SPI...');
+
+      // Adjuntar pines SPI Flash por defecto (obligatorio en ESP32 ROM).
+      await _sendCommand(
+        port,
+        opcode: Esp32RomProtocol.cmdSpiAttach,
+        data: Esp32RomProtocol.spiAttachPayload(),
+        timeout: const Duration(seconds: 3),
+      );
+      await _sendCommand(
+        port,
+        opcode: Esp32RomProtocol.cmdSpiSetParams,
+        data: Esp32RomProtocol.spiSetParamsPayload(
+          flashSizeBytes: flashSizeBytes,
+        ),
+        timeout: const Duration(seconds: 3),
+      );
+      onLog('SPI Flash configurada (${flashSizeBytes ~/ (1024 * 1024)} MB).');
+
+      return (port: port, rxSub: rxSub);
+    } catch (_) {
+      await rxSub?.cancel();
+      try {
+        await port.close();
+      } catch (_) {}
+      rethrow;
     }
   }
 

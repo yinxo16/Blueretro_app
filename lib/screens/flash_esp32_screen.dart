@@ -9,11 +9,13 @@ import '../providers/blueretro_provider.dart';
 import '../services/esp32_usb_flasher.dart';
 import 'scanner_sheet.dart';
 
-/// Pantalla dedicada para flashear el firmware modificado de BlueRetro HW1
-/// directamente desde el teléfono:
-/// - Pestaña 1: **USB (OTG)** para ESP32 nuevo o flasheo completo (4 binarios).
-/// - Pestaña 2: **BLE (OTA)** para actualizar inalámbricamente un ESP32 que ya
-///   tiene BlueRetro instalado (stock o modificado).
+/// Pantalla dedicada para flashear y formatear el ESP32 desde el teléfono:
+/// - Permite elegir el firmware HW1 embebido: **Universal**, **N64**,
+///   **GameCube** o **PS1 / PS2**.
+/// - Pestaña 1 (**USB OTG**): flash completo (4 binarios) o **Formatear /
+///   Borrar ESP32** (borra toda la flash de 4 MB eliminando BlueRetro).
+/// - Pestaña 2 (**BLE OTA**): actualización inalámbrica de consola o
+///   restablecimiento de fábrica por Bluetooth.
 class FlashEsp32Screen extends StatefulWidget {
   const FlashEsp32Screen({super.key, this.initialTab});
 
@@ -31,6 +33,9 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
   final Esp32UsbFlasher _usbFlasher = Esp32UsbFlasher();
   final ScrollController _logScrollController = ScrollController();
 
+  // Firmware elegido (Universal, N64, GameCube, PS1/PS2)
+  BlueRetroFirmwareTarget _selectedTarget = BlueRetroFirmwareTarget.universal;
+
   // Estado USB OTG
   List<UsbDevice> _usbDevices = const [];
   UsbDevice? _selectedUsbDevice;
@@ -38,6 +43,7 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
   int _baudRate = 460800;
   bool _loadingUsb = false;
   bool _isFlashingUsb = false;
+  bool _isErasingUsb = false;
   bool _cancelUsbRequested = false;
   double _usbProgress = 0.0;
   String _usbStatus = 'Conecta tu ESP32 mediante cable USB OTG para comenzar.';
@@ -57,7 +63,8 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
   // Tamaños reales de los binarios embebidos en assets/firmware/
   final Map<String, int> _assetSizes = <String, int>{};
 
-  bool get _anyFlashing => _isFlashingUsb || _isFlashingOta;
+  bool get _usbBusy => _isFlashingUsb || _isErasingUsb;
+  bool get _anyFlashing => _usbBusy || _isFlashingOta;
 
   @override
   void initState() {
@@ -72,7 +79,7 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
     if (Platform.isAndroid) {
       _refreshUsbDevices();
       _usbEventSub = UsbSerial.usbEventStream?.listen((_) {
-        if (!_isFlashingUsb) {
+        if (!_usbBusy) {
           _refreshUsbDevices();
         }
       });
@@ -89,10 +96,10 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
 
   Future<void> _loadAssetSizes() async {
     final sizes = <String, int>{};
-    for (final seg in BlueRetroFirmwareBundle.fullFlashSegments) {
+    for (final path in BlueRetroFirmwareBundle.allAssetPaths) {
       try {
-        final bytes = await BlueRetroFirmwareBundle.loadAsset(seg.assetPath);
-        sizes[seg.assetPath] = bytes.length;
+        final bytes = await BlueRetroFirmwareBundle.loadAsset(path);
+        sizes[path] = bytes.length;
       } catch (_) {}
     }
     if (mounted) {
@@ -151,22 +158,115 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
 
   Future<void> _startUsbFlash() async {
     final device = _selectedUsbDevice;
-    if (device == null || _isFlashingUsb) return;
+    if (device == null || _usbBusy) return;
+    final target = _selectedTarget;
 
     setState(() {
       _isFlashingUsb = true;
+      _isErasingUsb = false;
       _cancelUsbRequested = false;
       _usbProgress = 0.0;
       _usbError = null;
       _usbSuccess = false;
-      _usbStatus = 'Preparando flasheo USB...';
+      _usbStatus = 'Preparando flasheo de ${target.shortLabel} por USB...';
       _usbLogs.clear();
     });
 
     try {
       await _usbFlasher.flashBlueRetro(
         device: device,
+        target: target,
         flashBaudRate: _baudRate,
+        onProgress: (progress, status) {
+          if (!mounted) return;
+          setState(() {
+            _usbProgress = progress.clamp(0.0, 1.0);
+            _usbStatus = status;
+          });
+        },
+        onLog: _appendUsbLog,
+        isCancelled: () => _cancelUsbRequested,
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _usbSuccess = true;
+        _usbProgress = 1.0;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '¡ESP32 flasheado con BlueRetro HW1 (${target.shortLabel})! Ya puedes conectarlo por BLE.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _appendUsbLog('ERROR: $e');
+      setState(() {
+        _usbError = '$e';
+        _usbStatus = 'Flasheo detenido.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isFlashingUsb = false);
+      }
+    }
+  }
+
+  Future<void> _confirmAndEraseUsbFlash() async {
+    final device = _selectedUsbDevice;
+    if (device == null || _usbBusy) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(
+          Icons.delete_forever_rounded,
+          color: Colors.redAccent,
+          size: 36,
+        ),
+        title: const Text('Formatear / Borrar ESP32'),
+        content: const Text(
+          'Esta acción borrará por completo la memoria flash (4 MB) del ESP32:\n\n'
+          '• Eliminará el firmware de BlueRetro y el bootloader.\n'
+          '• Eliminará la configuración de puertos (NVS) y mandos emparejados.\n\n'
+          'El ESP32 quedará completamente vacío hasta que vuelvas a flashearlo. ¿Deseas continuar?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            icon: const Icon(Icons.delete_forever_rounded),
+            label: const Text('Sí, borrar todo'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _isErasingUsb = true;
+      _isFlashingUsb = false;
+      _cancelUsbRequested = false;
+      _usbProgress = 0.0;
+      _usbError = null;
+      _usbSuccess = false;
+      _usbStatus = 'Iniciando formateo completo del ESP32...';
+      _usbLogs.clear();
+    });
+
+    try {
+      await _usbFlasher.eraseFlash(
+        device: device,
         onProgress: (progress, status) {
           if (!mounted) return;
           setState(() {
@@ -186,7 +286,7 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            '¡ESP32 flasheado con BlueRetro HW1 Universal! Ya puedes conectarlo por BLE.',
+            '¡ESP32 formateado! BlueRetro y todos los datos fueron eliminados.',
           ),
         ),
       );
@@ -195,17 +295,18 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
       _appendUsbLog('ERROR: $e');
       setState(() {
         _usbError = '$e';
-        _usbStatus = 'Flasheo detenido.';
+        _usbStatus = 'Formateo detenido.';
       });
     } finally {
       if (mounted) {
-        setState(() => _isFlashingUsb = false);
+        setState(() => _isErasingUsb = false);
       }
     }
   }
 
   Future<void> _startBleOtaFlash(BlueRetroProvider provider) async {
     if (_isFlashingOta || !provider.supportsBleOta) return;
+    final target = _selectedTarget;
 
     setState(() {
       _isFlashingOta = true;
@@ -213,13 +314,11 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
       _otaProgress = 0.0;
       _otaError = null;
       _otaSuccess = false;
-      _otaStatus = 'Cargando BlueRetro_hw1_universal.bin...';
+      _otaStatus = 'Cargando ${target.fileName}...';
     });
 
     try {
-      final bytes = await BlueRetroFirmwareBundle.loadAsset(
-        BlueRetroFirmwareBundle.appAssetPath,
-      );
+      final bytes = await BlueRetroFirmwareBundle.loadAsset(target.assetPath);
 
       await provider.flashFirmwareBleOta(
         firmwareBytes: bytes,
@@ -239,9 +338,9 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
         _otaProgress = 1.0;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            '¡Firmware actualizado vía BLE OTA! Espera unos segundos mientras reinicia el ESP32.',
+            '¡Firmware ${target.shortLabel} instalado vía BLE OTA! Espera unos segundos mientras reinicia el ESP32.',
           ),
         ),
       );
@@ -255,6 +354,56 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
       if (mounted) {
         setState(() => _isFlashingOta = false);
       }
+    }
+  }
+
+  Future<void> _confirmBleFactoryReset(BlueRetroProvider provider) async {
+    if (_isFlashingOta || !provider.canResetAdapter) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(
+          Icons.restore_rounded,
+          color: Colors.amber,
+          size: 36,
+        ),
+        title: const Text('Restablecer de fábrica (BLE)'),
+        content: const Text(
+          'Se enviará el comando CFG_CMD_SYS_FACTORY (0x39) al ESP32 para borrar '
+          'todos los mandos emparejados y configuraciones guardadas, manteniendo '
+          'BlueRetro instalado.\n\n'
+          'Si deseas eliminar BlueRetro por completo del ESP32, usa la opción '
+          '"Formatear / Borrar ESP32" en la pestaña USB (OTG).',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Restablecer'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await provider.factoryResetAdapter();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Comando de restablecimiento enviado. El ESP32 borrará la configuración y reiniciará.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _otaError = 'Error al restablecer de fábrica: $e');
     }
   }
 
@@ -275,8 +424,26 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
     return '${(bytes / 1024).toStringAsFixed(1)} KB';
   }
 
-  int get _totalBundleBytes =>
-      _assetSizes.values.fold<int>(0, (sum, v) => sum + v);
+  int _totalBundleBytesFor(BlueRetroFirmwareTarget target) {
+    var sum = 0;
+    for (final seg in BlueRetroFirmwareBundle.fullFlashSegmentsFor(target)) {
+      sum += _assetSizes[seg.assetPath] ?? 0;
+    }
+    return sum;
+  }
+
+  IconData _targetIcon(BlueRetroFirmwareTarget target) {
+    switch (target) {
+      case BlueRetroFirmwareTarget.universal:
+        return Icons.all_inclusive_rounded;
+      case BlueRetroFirmwareTarget.n64:
+        return Icons.videogame_asset_rounded;
+      case BlueRetroFirmwareTarget.gamecube:
+        return Icons.view_in_ar_rounded;
+      case BlueRetroFirmwareTarget.playstation:
+        return Icons.sports_esports_rounded;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -287,7 +454,7 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
-                'Espera a que termine el flasheo o presiona Cancelar antes de salir.',
+                'Espera a que termine la operación o presiona Cancelar antes de salir.',
               ),
             ),
           );
@@ -330,6 +497,99 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
               _buildBleOtaTab(),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTargetSelectorCard({required bool disabled}) {
+    final target = _selectedTarget;
+    final binSize = _assetSizes[target.assetPath];
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.tune_rounded, color: Color(0xFF448AFF)),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Elegir Firmware BlueRetro (HW1)',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: BlueRetroFirmwareTarget.values.map((t) {
+                final selected = t == _selectedTarget;
+                return ChoiceChip(
+                  avatar: Icon(
+                    _targetIcon(t),
+                    size: 16,
+                    color: selected ? Colors.white : const Color(0xFF82B1FF),
+                  ),
+                  label: Text(t.shortLabel),
+                  selected: selected,
+                  onSelected: disabled
+                      ? null
+                      : (_) => setState(() => _selectedTarget = t),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF448AFF).withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: const Color(0xFF448AFF).withValues(alpha: 0.30),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    target.label,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF82B1FF),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    target.subtitle,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: Colors.white.withValues(alpha: 0.78),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    '${target.fileName} · ${_formatSize(binSize)}',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11.5,
+                      color: Colors.white.withValues(alpha: 0.65),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -381,16 +641,23 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
       );
     }
 
+    final segments = BlueRetroFirmwareBundle.fullFlashSegmentsFor(_selectedTarget);
+    final totalBytes = _totalBundleBytesFor(_selectedTarget);
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         _buildInfoBanner(
           icon: Icons.info_outline_rounded,
           color: const Color(0xFF448AFF),
-          title: 'Flash completo para ESP32 nuevo o sin firmware (HW1)',
+          title: 'Flash completo o formateo total por USB OTG',
           body:
-              'Graba los 4 archivos de BlueRetro HW1 Universal (bootloader, particiones, OTA data y firmware modificado con control de puertos Hi-Z) usando un cable USB OTG.',
+              'Elige la consola (Universal, N64, GameCube o PS1/PS2) para grabar los 4 archivos de BlueRetro HW1 con control de puertos Hi-Z, o formatea la memoria flash del ESP32 para dejarlo en blanco.',
         ),
+        const SizedBox(height: 12),
+
+        // Selector de consola / firmware
+        _buildTargetSelectorCard(disabled: _usbBusy),
         const SizedBox(height: 12),
 
         // Selección de dispositivo USB-Serie
@@ -415,7 +682,7 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
                     ),
                     IconButton(
                       tooltip: 'Actualizar dispositivos USB',
-                      onPressed: _isFlashingUsb ? null : _refreshUsbDevices,
+                      onPressed: _usbBusy ? null : _refreshUsbDevices,
                       icon: _loadingUsb
                           ? const SizedBox(
                               width: 18,
@@ -474,7 +741,7 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
                         ),
                       );
                     }).toList(),
-                    onChanged: _isFlashingUsb
+                    onChanged: _usbBusy
                         ? null
                         : (d) => setState(() => _selectedUsbDevice = d),
                   ),
@@ -502,7 +769,7 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
                     ),
                   ],
                   selected: {_baudRate},
-                  onSelectionChanged: _isFlashingUsb
+                  onSelectionChanged: _usbBusy
                       ? null
                       : (sel) => setState(() => _baudRate = sel.first),
                 ),
@@ -512,7 +779,7 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
         ),
         const SizedBox(height: 12),
 
-        // Archivos embebidos
+        // Archivos embebidos que se grabarán
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -525,16 +792,16 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
                     const SizedBox(width: 8),
                     const Expanded(
                       child: Text(
-                        'Archivos BlueRetro HW1 incluidos',
+                        'Archivos a grabar en el ESP32',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                    if (_totalBundleBytes > 0)
+                    if (totalBytes > 0)
                       Text(
-                        _formatSize(_totalBundleBytes),
+                        _formatSize(totalBytes),
                         style: TextStyle(
                           fontSize: 12,
                           color: Colors.white.withValues(alpha: 0.65),
@@ -543,7 +810,7 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
                   ],
                 ),
                 const SizedBox(height: 10),
-                for (final seg in BlueRetroFirmwareBundle.fullFlashSegments)
+                for (final seg in segments)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 3),
                     child: Row(
@@ -613,14 +880,14 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
                 ClipRRect(
                   borderRadius: BorderRadius.circular(8),
                   child: LinearProgressIndicator(
-                    value: _isFlashingUsb || _usbProgress > 0
-                        ? _usbProgress
-                        : 0,
+                    value: _usbBusy || _usbProgress > 0 ? _usbProgress : 0,
                     minHeight: 8,
                     backgroundColor: Colors.white.withValues(alpha: 0.08),
-                    color: _usbSuccess
-                        ? Colors.greenAccent
-                        : const Color(0xFF448AFF),
+                    color: _isErasingUsb
+                        ? Colors.redAccent
+                        : (_usbSuccess
+                            ? Colors.greenAccent
+                            : const Color(0xFF448AFF)),
                   ),
                 ),
                 if (_usbError != null) ...[
@@ -649,18 +916,18 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
                     Expanded(
                       child: FilledButton.icon(
                         onPressed:
-                            (!_isFlashingUsb && _selectedUsbDevice != null)
+                            (!_usbBusy && _selectedUsbDevice != null)
                                 ? _startUsbFlash
                                 : null,
                         icon: const Icon(Icons.flash_on_rounded),
                         label: Text(
                           _isFlashingUsb
-                              ? 'Flasheando...'
-                              : 'Flashear BlueRetro por USB',
+                              ? 'Flasheando ${_selectedTarget.shortLabel}...'
+                              : 'Flashear ${_selectedTarget.shortLabel} por USB',
                         ),
                       ),
                     ),
-                    if (_isFlashingUsb) ...[
+                    if (_usbBusy) ...[
                       const SizedBox(width: 10),
                       OutlinedButton.icon(
                         onPressed: () {
@@ -673,8 +940,28 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
                   ],
                 ),
                 const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.redAccent,
+                    side: BorderSide(
+                      color: (!_usbBusy && _selectedUsbDevice != null)
+                          ? Colors.redAccent.withValues(alpha: 0.6)
+                          : Colors.white.withValues(alpha: 0.12),
+                    ),
+                  ),
+                  onPressed: (!_usbBusy && _selectedUsbDevice != null)
+                      ? _confirmAndEraseUsbFlash
+                      : null,
+                  icon: const Icon(Icons.delete_forever_rounded),
+                  label: Text(
+                    _isErasingUsb
+                        ? 'Formateando memoria flash...'
+                        : 'Formatear / Borrar ESP32 (Eliminar BlueRetro)',
+                  ),
+                ),
+                const SizedBox(height: 10),
                 Text(
-                  'Tip: Si tu placa ESP32 no entra automáticamente en modo bootloader, mantén presionado el botón BOOT del ESP32 mientras tocas "Flashear BlueRetro por USB".',
+                  'Tip: Si tu placa ESP32 no entra automáticamente en modo bootloader, mantén presionado el botón BOOT del ESP32 mientras tocas Flashear o Formatear.',
                   style: TextStyle(
                     fontSize: 11.5,
                     color: Colors.white.withValues(alpha: 0.58),
@@ -694,7 +981,7 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'REGISTRO DE FLASHEO',
+                    'REGISTRO DE OPERACIÓN',
                     style: TextStyle(
                       fontSize: 11,
                       letterSpacing: 1.0,
@@ -736,7 +1023,8 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
   Widget _buildBleOtaTab() {
     return Consumer<BlueRetroProvider>(
       builder: (context, provider, _) {
-        final appSize = _assetSizes[BlueRetroFirmwareBundle.appAssetPath];
+        final target = _selectedTarget;
+        final appSize = _assetSizes[target.assetPath];
         final canOta = provider.supportsBleOta;
 
         return ListView(
@@ -745,10 +1033,14 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
             _buildInfoBanner(
               icon: Icons.bluetooth_connected_rounded,
               color: Colors.tealAccent,
-              title: 'Actualización inalámbrica BLE OTA (Android e iOS)',
+              title: 'Actualización inalámbrica BLE OTA',
               body:
-                  'Si tu ESP32 ya tiene BlueRetro (original o modificado), puedes instalar el firmware HW1 Universal con control de puertos Hi-Z por Bluetooth sin cables ni PC.',
+                  'Si tu ESP32 ya tiene BlueRetro (original o modificado), puedes cambiar entre Universal, N64, GameCube o PS1/PS2 por Bluetooth sin cables.',
             ),
+            const SizedBox(height: 12),
+
+            // Selector de consola / firmware
+            _buildTargetSelectorCard(disabled: _isFlashingOta),
             const SizedBox(height: 12),
 
             // Estado conexión BLE
@@ -792,7 +1084,7 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Archivo a instalar: BlueRetro_hw1_universal.bin (${_formatSize(appSize)})',
+                        'Archivo a instalar: ${target.fileName} (${_formatSize(appSize)})',
                         style: const TextStyle(
                           fontSize: 12.5,
                           color: Color(0xFF82B1FF),
@@ -884,7 +1176,7 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
                             label: Text(
                               _isFlashingOta
                                   ? 'Actualizando por BLE...'
-                                  : 'Actualizar Firmware por BLE',
+                                  : 'Instalar ${target.shortLabel} por BLE',
                             ),
                           ),
                         ),
@@ -899,6 +1191,22 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
                           ),
                         ],
                       ],
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.amber,
+                        side: BorderSide(
+                          color: (!_isFlashingOta && provider.canResetAdapter)
+                              ? Colors.amber.withValues(alpha: 0.55)
+                              : Colors.white.withValues(alpha: 0.12),
+                        ),
+                      ),
+                      onPressed: (!_isFlashingOta && provider.canResetAdapter)
+                          ? () => _confirmBleFactoryReset(provider)
+                          : null,
+                      icon: const Icon(Icons.restore_rounded),
+                      label: const Text('Borrar config y mandos (Fábrica BLE)'),
                     ),
                     const SizedBox(height: 10),
                     Text(

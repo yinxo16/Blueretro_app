@@ -94,10 +94,18 @@ void main() {
       expect(ByteData.sublistView(endStay).getUint32(0, Endian.little), 1);
     });
 
-    test('BlueRetroFirmwareBundle define los 4 segmentos HW1 en offsets válidos', () {
-      final segs = BlueRetroFirmwareBundle.fullFlashSegments;
-      expect(segs.length, 4);
-      expect(segs.map((s) => s.offset), orderedEquals([0x1000, 0x8000, 0xD000, 0x10000]));
+    test('BlueRetroFirmwareBundle define los 4 segmentos HW1 en offsets válidos para cada consola', () {
+      for (final target in BlueRetroFirmwareTarget.values) {
+        final segs = BlueRetroFirmwareBundle.fullFlashSegmentsFor(target);
+        expect(segs.length, 4);
+        expect(
+          segs.map((s) => s.offset),
+          orderedEquals([0x1000, 0x8000, 0xD000, 0x10000]),
+        );
+        expect(segs.last.assetPath, target.assetPath);
+      }
+      expect(BlueRetroFirmwareTarget.values.length, 4);
+      expect(BlueRetroFirmwareBundle.allAssetPaths.length, 7);
     });
   });
 }

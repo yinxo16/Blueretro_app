@@ -457,6 +457,19 @@ class BlueRetroBleService {
     });
   }
 
+  /// Restablece el adaptador BlueRetro de fábrica (`CFG_CMD_SYS_FACTORY = 0x39`),
+  /// borrando configuraciones guardadas, perfiles y mandos emparejados.
+  Future<void> factoryResetAdapter() {
+    return _enqueue<void>(() async {
+      final char = _cfgCmdChar;
+      if (char == null) {
+        throw StateError('Característica de comandos del sistema no disponible.');
+      }
+      await char.write(<int>[BlueRetroUuids.cfgCmdSysFactory],
+          withoutResponse: false);
+    });
+  }
+
   /// Actualiza el firmware de BlueRetro de forma inalámbrica mediante el
   /// protocolo BLE OTA nativo de BlueRetro (`0xA5` -> `...9a08` -> `0x5A`).
   Future<void> flashFirmwareOta({

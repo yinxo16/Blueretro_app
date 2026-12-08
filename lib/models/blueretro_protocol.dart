@@ -33,6 +33,7 @@ class BlueRetroUuids {
   static const int cfgCmdGetFwVer = 0x02;
   static const int cfgCmdGetFwName = 0x07;
   static const int cfgCmdSysReset = 0x38;
+  static const int cfgCmdSysFactory = 0x39;
   static const int cfgCmdOtaEnd = 0x5A;
   static const int cfgCmdOtaStart = 0xA5;
   static const int cfgCmdOtaAbort = 0xDE;

@@ -421,6 +421,18 @@ class BlueRetroProvider extends ChangeNotifier {
     }
   }
 
+  /// Restablece de fábrica el adaptador BlueRetro vía `CFG_CMD_SYS_FACTORY (0x39)`.
+  Future<void> factoryResetAdapter() async {
+    if (!isConnected) {
+      throw StateError('Conecta un adaptador BlueRetro por BLE primero.');
+    }
+    _reconnectTimer?.cancel();
+    _errorMessage = null;
+    await _ble.factoryResetAdapter();
+    _lastFrameLog = 'TX [0x39] Restablecimiento de fábrica';
+    notifyListeners();
+  }
+
   /// Flashea `BlueRetro_hw1_universal.bin` inalámbricamente mediante BLE OTA.
   Future<void> flashFirmwareBleOta({
     required List<int> firmwareBytes,
