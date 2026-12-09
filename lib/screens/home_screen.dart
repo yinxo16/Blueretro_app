@@ -22,7 +22,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final AppUpdateService _updateService = AppUpdateService();
-  String _appVersion = '1.3.1';
+  String _appVersion = '1.3.2';
   bool _checkingUpdates = false;
 
   @override
