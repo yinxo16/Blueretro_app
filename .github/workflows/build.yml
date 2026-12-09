@@ -32,7 +32,7 @@ jobs:
         run: flutter pub get
 
       - name: Ejecutar pruebas unitarias
-        run: flutter test test/blueretro_protocol_test.dart test/update_service_test.dart test/esp32_usb_flasher_test.dart
+        run: flutter test test/blueretro_protocol_test.dart test/blueretro_config_test.dart test/update_service_test.dart test/esp32_usb_flasher_test.dart
 
       - name: Configurar firma permanente de Release (Android)
         env:

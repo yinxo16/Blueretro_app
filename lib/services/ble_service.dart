@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../models/blueretro_config.dart';
 import '../models/blueretro_protocol.dart';
 
 /// Servicio de bajo nivel BLE usando `flutter_blue_plus`.
@@ -16,11 +17,21 @@ class BlueRetroBleService {
   static final Guid _serviceGuid = Guid(BlueRetroUuids.serviceUuid);
   static final Guid _legacyAdvGuid = Guid(BlueRetroUuids.legacyAdvServiceUuid);
   static final Guid _portCtrlGuid = Guid(BlueRetroUuids.portControlCharUuid);
+  static final Guid _globalCfgGuid = Guid(BlueRetroUuids.globalCfgCharUuid);
+  static final Guid _outCfgCtrlGuid = Guid(BlueRetroUuids.outCfgCtrlCharUuid);
+  static final Guid _outCfgDataGuid = Guid(BlueRetroUuids.outCfgDataCharUuid);
+  static final Guid _inCfgCtrlGuid = Guid(BlueRetroUuids.inCfgCtrlCharUuid);
+  static final Guid _inCfgDataGuid = Guid(BlueRetroUuids.inCfgDataCharUuid);
   static final Guid _cfgCmdGuid = Guid(BlueRetroUuids.cfgCmdCharUuid);
   static final Guid _otaDataGuid = Guid(BlueRetroUuids.otaDataCharUuid);
 
   BluetoothDevice? _connectedDevice;
   BluetoothCharacteristic? _portCtrlChar;
+  BluetoothCharacteristic? _globalCfgChar;
+  BluetoothCharacteristic? _outCfgCtrlChar;
+  BluetoothCharacteristic? _outCfgDataChar;
+  BluetoothCharacteristic? _inCfgCtrlChar;
+  BluetoothCharacteristic? _inCfgDataChar;
   BluetoothCharacteristic? _cfgCmdChar;
   BluetoothCharacteristic? _otaDataChar;
   bool _isConnecting = false;
@@ -55,6 +66,12 @@ class BlueRetroBleService {
       (_connectedDevice?.isConnected ?? false) &&
       _cfgCmdChar != null &&
       _otaDataChar != null;
+  bool get supportsControllerEditor =>
+      (_connectedDevice?.isConnected ?? false) &&
+      _outCfgCtrlChar != null &&
+      _outCfgDataChar != null &&
+      _inCfgCtrlChar != null &&
+      _inCfgDataChar != null;
 
   /// Solicita los permisos BLE necesarios según plataforma (Android 12+, Android <=11, iOS).
   Future<bool> ensurePermissions() async {
@@ -242,11 +259,26 @@ class BlueRetroBleService {
       }
 
       BluetoothCharacteristic? portCtrlChar;
+      BluetoothCharacteristic? globalCfgChar;
+      BluetoothCharacteristic? outCfgCtrlChar;
+      BluetoothCharacteristic? outCfgDataChar;
+      BluetoothCharacteristic? inCfgCtrlChar;
+      BluetoothCharacteristic? inCfgDataChar;
       BluetoothCharacteristic? cfgCmdChar;
       BluetoothCharacteristic? otaDataChar;
       for (final c in brService.characteristics) {
         if (c.characteristicUuid == _portCtrlGuid) {
           portCtrlChar = c;
+        } else if (c.characteristicUuid == _globalCfgGuid) {
+          globalCfgChar = c;
+        } else if (c.characteristicUuid == _outCfgCtrlGuid) {
+          outCfgCtrlChar = c;
+        } else if (c.characteristicUuid == _outCfgDataGuid) {
+          outCfgDataChar = c;
+        } else if (c.characteristicUuid == _inCfgCtrlGuid) {
+          inCfgCtrlChar = c;
+        } else if (c.characteristicUuid == _inCfgDataGuid) {
+          inCfgDataChar = c;
         } else if (c.characteristicUuid == _cfgCmdGuid) {
           cfgCmdChar = c;
         } else if (c.characteristicUuid == _otaDataGuid) {
@@ -262,6 +294,11 @@ class BlueRetroBleService {
       }
 
       _portCtrlChar = portCtrlChar;
+      _globalCfgChar = globalCfgChar;
+      _outCfgCtrlChar = outCfgCtrlChar;
+      _outCfgDataChar = outCfgDataChar;
+      _inCfgCtrlChar = inCfgCtrlChar;
+      _inCfgDataChar = inCfgDataChar;
       _cfgCmdChar = cfgCmdChar;
       _otaDataChar = otaDataChar;
 
@@ -333,6 +370,11 @@ class BlueRetroBleService {
 
   void _clearCharacteristics() {
     _portCtrlChar = null;
+    _globalCfgChar = null;
+    _outCfgCtrlChar = null;
+    _outCfgDataChar = null;
+    _inCfgCtrlChar = null;
+    _inCfgDataChar = null;
     _cfgCmdChar = null;
     _otaDataChar = null;
   }
@@ -467,6 +509,141 @@ class BlueRetroBleService {
       }
       await char.write(<int>[BlueRetroUuids.cfgCmdSysFactory],
           withoutResponse: false);
+    });
+  }
+
+  /// Lee la configuración global (`BR_GLBL_CFG`, 4 bytes).
+  Future<BlueRetroGlobalConfig> readGlobalConfig() {
+    return _enqueue<BlueRetroGlobalConfig>(() async {
+      final char = _globalCfgChar;
+      if (char == null) {
+        throw StateError('Configuración global BLE no disponible.');
+      }
+      final raw = await char.read();
+      return BlueRetroGlobalConfig.decode(raw);
+    });
+  }
+
+  /// Guarda la configuración global (`BR_GLBL_CFG`, 4 bytes).
+  Future<void> writeGlobalConfig(BlueRetroGlobalConfig cfg) {
+    return _enqueue<void>(() async {
+      final char = _globalCfgChar;
+      if (char == null) {
+        throw StateError('Configuración global BLE no disponible.');
+      }
+      await char.write(cfg.encode(), withoutResponse: false);
+    });
+  }
+
+  /// Lee `out_cfg[portIndex]` (modo de mando + accesorio Rumble/Memory Pak).
+  Future<BlueRetroOutputConfig> readOutputConfig(int portIndex) {
+    return _enqueue<BlueRetroOutputConfig>(() async {
+      final ctrl = _outCfgCtrlChar;
+      final data = _outCfgDataChar;
+      if (ctrl == null || data == null) {
+        throw StateError('Configuración de salida BLE no disponible.');
+      }
+      await ctrl.write(
+        <int>[portIndex & 0xFF, (portIndex >> 8) & 0xFF],
+        withoutResponse: false,
+      );
+      final raw = await data.read();
+      return BlueRetroOutputConfig.decode(raw);
+    });
+  }
+
+  /// Guarda `out_cfg[portIndex]` (modo de mando + accesorio Rumble/Memory Pak).
+  Future<void> writeOutputConfig(int portIndex, BlueRetroOutputConfig cfg) {
+    return _enqueue<void>(() async {
+      final ctrl = _outCfgCtrlChar;
+      final data = _outCfgDataChar;
+      if (ctrl == null || data == null) {
+        throw StateError('Configuración de salida BLE no disponible.');
+      }
+      await ctrl.write(
+        <int>[portIndex & 0xFF, (portIndex >> 8) & 0xFF],
+        withoutResponse: false,
+      );
+      await data.write(cfg.encode(), withoutResponse: false);
+    });
+  }
+
+  /// Lee `in_cfg[portIndex]` (mapeo de botones, joysticks y gatillos) por bloques.
+  Future<BlueRetroInputConfig> readInputConfig(int portIndex) {
+    return _enqueue<BlueRetroInputConfig>(() async {
+      final ctrl = _inCfgCtrlChar;
+      final data = _inCfgDataChar;
+      if (ctrl == null || data == null) {
+        throw StateError('Configuración de controles BLE no disponible.');
+      }
+
+      final buffer = <int>[];
+      var offset = 0;
+      int? expectedLen;
+
+      // Seguridad: como máximo ~1027 bytes (3 + 128*8).
+      for (var iter = 0; iter < 64; iter++) {
+        await ctrl.write(
+          <int>[
+            portIndex & 0xFF,
+            (portIndex >> 8) & 0xFF,
+            offset & 0xFF,
+            (offset >> 8) & 0xFF,
+          ],
+          withoutResponse: false,
+        );
+        final chunk = await data.read();
+        if (chunk.isEmpty) {
+          break;
+        }
+        buffer.addAll(chunk);
+        offset = buffer.length;
+
+        if (expectedLen == null && buffer.length >= 3) {
+          final mapSize = buffer[2].clamp(0, BrPadBtn.maxMappings);
+          expectedLen = 3 + mapSize * 8;
+        }
+        if (expectedLen != null && buffer.length >= expectedLen) {
+          break;
+        }
+      }
+
+      return BlueRetroInputConfig.decode(buffer);
+    });
+  }
+
+  /// Escribe `in_cfg[portIndex]` en bloques seguros según MTU y guarda en ESP32.
+  Future<void> writeInputConfig(int portIndex, BlueRetroInputConfig cfg) {
+    return _enqueue<void>(() async {
+      final device = _connectedDevice;
+      final ctrl = _inCfgCtrlChar;
+      final data = _inCfgDataChar;
+      if (device == null || !device.isConnected || ctrl == null || data == null) {
+        throw StateError('Configuración de controles BLE no disponible.');
+      }
+
+      final bytes = cfg.encode();
+      final negotiatedMtu = device.mtuNow;
+      final chunkSize = (negotiatedMtu > 23)
+          ? (negotiatedMtu - 3).clamp(20, 240)
+          : 20;
+
+      var offset = 0;
+      while (offset < bytes.length) {
+        final end =
+            (offset + chunkSize > bytes.length) ? bytes.length : offset + chunkSize;
+        await ctrl.write(
+          <int>[
+            portIndex & 0xFF,
+            (portIndex >> 8) & 0xFF,
+            offset & 0xFF,
+            (offset >> 8) & 0xFF,
+          ],
+          withoutResponse: false,
+        );
+        await data.write(bytes.sublist(offset, end), withoutResponse: false);
+        offset = end;
+      }
     });
   }
 

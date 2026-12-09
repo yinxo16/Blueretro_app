@@ -9,6 +9,7 @@ import '../widgets/connection_banner.dart';
 import '../widgets/port_card.dart';
 import '../widgets/profiles_sheet.dart';
 import '../widgets/update_dialog.dart';
+import 'controller_editor_screen.dart';
 import 'flash_esp32_screen.dart';
 import 'scanner_sheet.dart';
 
@@ -22,7 +23,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final AppUpdateService _updateService = AppUpdateService();
-  String _appVersion = '1.3.2';
+  String _appVersion = '1.4.0';
   bool _checkingUpdates = false;
 
   @override
@@ -99,6 +100,14 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => FlashEsp32Screen(initialTab: initialTab),
+      ),
+    );
+  }
+
+  void _openControllerEditor(BuildContext context, {int portIndex = 0}) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ControllerEditorScreen(initialPortIndex: portIndex),
       ),
     );
   }
@@ -222,6 +231,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             actions: [
               IconButton(
+                tooltip: 'Editar controles',
+                icon: const Icon(Icons.tune_rounded),
+                onPressed: () => _openControllerEditor(context),
+              ),
+              IconButton(
                 tooltip: 'Flashear ESP32',
                 icon: const Icon(Icons.memory_rounded),
                 onPressed: () => _openFlashScreen(context),
@@ -241,6 +255,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 onSelected: (value) {
                   if (value == 'scan') {
                     _openScanner(context);
+                  } else if (value == 'editor') {
+                    _openControllerEditor(context);
                   } else if (value == 'flash') {
                     _openFlashScreen(context);
                   } else if (value == 'update') {
@@ -258,6 +274,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       dense: true,
                       leading: Icon(Icons.bluetooth_searching),
                       title: Text('Escanear adaptadores'),
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'editor',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.tune_rounded),
+                      title: Text('Editar controles'),
                     ),
                   ),
                   const PopupMenuItem(
@@ -424,6 +448,12 @@ class _HomeScreenState extends State<HomeScreen> {
                               provider.togglePortMode(index, btOn),
                           onPresetChanged: (preset) =>
                               provider.changePortPreset(index, preset),
+                          onEditController: provider.supportsControllerEditor
+                              ? () => _openControllerEditor(
+                                    context,
+                                    portIndex: index,
+                                  )
+                              : null,
                         );
                       },
                     ),

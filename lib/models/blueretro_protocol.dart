@@ -23,6 +23,18 @@ class BlueRetroUuids {
   static const String portControlCharUuid =
       '56830f56-5180-fab0-314b-2fa176799a0d';
 
+  /// Características nativas de configuración de BlueRetro (compatibles con blueretro.io).
+  static const String globalCfgCharUuid =
+      '56830f56-5180-fab0-314b-2fa176799a01';
+  static const String outCfgCtrlCharUuid =
+      '56830f56-5180-fab0-314b-2fa176799a02';
+  static const String outCfgDataCharUuid =
+      '56830f56-5180-fab0-314b-2fa176799a03';
+  static const String inCfgCtrlCharUuid =
+      '56830f56-5180-fab0-314b-2fa176799a04';
+  static const String inCfgDataCharUuid =
+      '56830f56-5180-fab0-314b-2fa176799a05';
+
   /// Característica existente BR_CFG_CMD (versión de FW, nombre, reinicio ESP32, OTA).
   static const String cfgCmdCharUuid = '56830f56-5180-fab0-314b-2fa176799a07';
 

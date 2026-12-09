@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
+import '../models/blueretro_config.dart';
 import '../models/blueretro_protocol.dart';
 import '../services/ble_service.dart';
 import '../services/profile_storage.dart';
@@ -80,6 +81,8 @@ class BlueRetroProvider extends ChangeNotifier {
   bool get canResetAdapter => isConnected && _ble.supportsCfgCommands;
   bool get supportsPortControl => isConnected && _ble.supportsPortControl;
   bool get supportsBleOta => isConnected && _ble.supportsBleOta;
+  bool get supportsControllerEditor =>
+      isConnected && _ble.supportsControllerEditor;
 
   String? get connectedDeviceName => _connectedDeviceName;
   String? get connectedDeviceId => _connectedDeviceId;
@@ -450,6 +453,40 @@ class BlueRetroProvider extends ChangeNotifier {
       onProgress: onProgress,
       isCancelled: isCancelled,
     );
+  }
+
+  /// Carga la configuración nativa de BlueRetro (global, salida e input mapping)
+  /// de un puerto para editar botones, joysticks y funciones especiales.
+  Future<
+      ({
+        BlueRetroGlobalConfig global,
+        BlueRetroOutputConfig output,
+        BlueRetroInputConfig input,
+      })> loadPortEditorConfig(int portIndex) async {
+    if (!supportsControllerEditor) {
+      throw StateError('Conecta un adaptador BlueRetro por BLE primero.');
+    }
+    final global = await _ble.readGlobalConfig();
+    final output = await _ble.readOutputConfig(portIndex);
+    final input = await _ble.readInputConfig(portIndex);
+    return (global: global, output: output, input: input);
+  }
+
+  /// Guarda la configuración editada de un puerto en el ESP32 (SPIFFS `/fs/default`).
+  Future<void> savePortEditorConfig({
+    required int portIndex,
+    required BlueRetroGlobalConfig global,
+    required BlueRetroOutputConfig output,
+    required BlueRetroInputConfig input,
+  }) async {
+    if (!supportsControllerEditor) {
+      throw StateError('Conecta un adaptador BlueRetro por BLE primero.');
+    }
+    await _ble.writeGlobalConfig(global);
+    await _ble.writeOutputConfig(portIndex, output);
+    await _ble.writeInputConfig(portIndex, input);
+    _lastFrameLog = 'CFG P${portIndex + 1} guardada (${input.mappings.length} reglas)';
+    notifyListeners();
   }
 
   Future<void> _syncFromAdapter() async {

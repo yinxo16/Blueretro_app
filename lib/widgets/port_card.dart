@@ -16,6 +16,7 @@ class PortCard extends StatelessWidget {
     required this.busy,
     required this.onToggleBluetooth,
     required this.onPresetChanged,
+    this.onEditController,
   });
 
   final PortConfig config;
@@ -23,6 +24,7 @@ class PortCard extends StatelessWidget {
   final bool busy;
   final ValueChanged<bool> onToggleBluetooth;
   final ValueChanged<MappingPreset> onPresetChanged;
+  final VoidCallback? onEditController;
 
   @override
   Widget build(BuildContext context) {
@@ -113,6 +115,12 @@ class PortCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (onEditController != null)
+                  IconButton(
+                    tooltip: 'Editar botones, joystick y extras de ${config.shortLabel}',
+                    icon: const Icon(Icons.tune_rounded, size: 20),
+                    onPressed: busy ? null : onEditController,
+                  ),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
