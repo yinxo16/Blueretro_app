@@ -78,3 +78,9 @@ flutter analyze
 flutter test test/blueretro_protocol_test.dart test/blueretro_config_test.dart test/update_service_test.dart test/esp32_usb_flasher_test.dart
 flutter build apk --release --target-platform android-arm64
 ```
+
+---
+
+## Acerca del desarrollo
+
+Esta aplicación y las modificaciones sobre el firmware BlueRetro fueron desarrolladas en estilo **vibecoded con Gemini** (Google). Si encuentras algún error o tienes sugerencias, cualquier reporte o contribución es bienvenido.
