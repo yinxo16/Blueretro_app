@@ -1,3 +1,5 @@
+**Español** | [English](README.en.md)
+
 # BlueRetro Control (App Android + Firmware HW1 Modificado)
 
 Aplicación en **Flutter (Android)** para controlar, editar y flashear adaptadores **BlueRetro HW1 (ESP32)** directamente desde el teléfono, sin necesidad de PC.
