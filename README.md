@@ -8,17 +8,18 @@ Aplicación en **Flutter (Android)** para controlar, editar y flashear adaptador
 
 ## Consolas Compatibles
 
-Esta app está diseñada para adaptadores **BlueRetro HW1 (ESP32 estándar de 4 MB)**. Incluye 4 firmwares HW1 precompilados listos para flashear desde la app:
+Esta app está diseñada para adaptadores **BlueRetro HW1 (ESP32 estándar de 4 MB)**. Incluye los **22 firmwares HW1 completos** precompilados y listos para flashear desde la app (todos con soporte para 4 mandos BLE simultáneos, zona muerta Xbox corregida, control de puertos BLE y persistencia NVS):
 
 | Firmware embebido | Consolas soportadas | Modo Hi-Z (cable original sin desconectar ESP32) | Funciones especiales |
 | :--- | :--- | :---: | :--- |
+| **Universal (`Universal`)** | Autodetección de consolas compatibles con BlueRetro HW1 | Sí en N64, GameCube, PS1 y PS2 | Todas las de BlueRetro HW1 |
 | **Nintendo 64 (`N64`)** | Nintendo 64 (hasta 4 puertos) | Sí (software Hi-Z en `nsi`) | Rumble Pak, Controller Pak (4 bancos), botones C |
 | **GameCube (`GameCube`)** | Nintendo GameCube (hasta 4 puertos) | Sí (software Hi-Z en `nsi`) | Vibración, gatillos L/R de 2 etapas (ej. *Super Mario Sunshine*), modo GamePad Alt |
 | **PlayStation 1 / 2 (`PS1 / PS2`)** | PlayStation 1 (PSX) y PlayStation 2 | Sí (software Hi-Z en `ps_spi`) | Vibración DualShock, remapeo completo |
-| **Universal (`Universal`)** | Autodetección de consolas compatibles con BlueRetro HW1: N64, GameCube, PS1, PS2, NES, SNES, Mega Drive/Genesis, Saturn, Dreamcast, PCE/TG16, 3DO, Jaguar, CD-i, PC-FX, Virtual Boy, Wii Ext, Parallel 1P/2P | Sí en N64, GameCube, PS1 y PS2 | Todas las de BlueRetro HW1 |
+| **Otras 18 consolas HW1** | NES, SNES, Genesis/Mega Drive, Saturn, Dreamcast, PC Engine/TG-16, 3DO, Jaguar, CD-i, PC-FX, Virtual Boy, Wii Extension, GBAHD, JVS Arcade, Parallel 1P/2P (5V y 3.3V) | Dreamcast / Wii Ext vía `port_cfg` | Firmware dedicado sin autodetección |
 
 ### Mandos Bluetooth compatibles (vía BlueRetro)
-Xbox One / Series X|S (BLE), PlayStation 3 / 4 / 5, Nintendo Switch Pro / Joy-Con, Wii / Wii U Pro y mandos HID Bluetooth genéricos.
+Xbox One / Series X|S (BLE — **hasta 4 mandos Xbox BLE simultáneos sin desconexiones**), PlayStation 3 / 4 / 5, Nintendo Switch Pro / Joy-Con, Wii / Wii U Pro y mandos HID Bluetooth genéricos.
 
 ---
 
@@ -26,7 +27,7 @@ Xbox One / Series X|S (BLE), PlayStation 3 / 4 / 5, Nintendo Switch Pro / Joy-Co
 
 ### 1. Flashear el ESP32 desde la app (primera vez o cambio de consola)
 1. Abre **BlueRetro Control** y toca el ícono de **chip (`Flashear ESP32`)** en la barra superior.
-2. Elige el firmware que deseas instalar: **Universal**, **N64**, **GameCube** o **PS1 / PS2**.
+2. Elige cualquiera de los **22 firmwares HW1** disponibles (acceso rápido para **Universal**, **N64**, **GameCube**, **PS1 / PS2** y selector desplegable para las 18 consolas restantes).
 3. **Si tu ESP32 es nuevo o está vacío (pestaña `USB (OTG)`):**
    - Conecta el ESP32 al teléfono usando un **cable/adaptador USB OTG de datos** (chips CH340, CP2102 o FTDI) y acepta el permiso USB.
    - Toca **`Flashear [Consola] por USB`**. *(Si tu placa no entra sola en modo bootloader, mantén presionado el botón **BOOT** del ESP32 mientras tocas Flashear.)*
@@ -58,7 +59,7 @@ Toca el ícono de ajustes (**`Editar Controles`**) en la barra superior o dentro
 - Pulsa **`Guardar en ESP32`** para persistir los cambios en la memoria del adaptador.
 
 ### 4. Actualizaciones de la App
-- La app busca nuevas versiones automáticamente en el repositorio público de releases (`yinxo16/Blueretro_releases`).
+- La app busca nuevas versiones automáticamente en GitHub Releases de este repositorio público (`yinxo16/Blueretro_app`).
 - Las actualizaciones son **opcionales** por defecto (solo son obligatorias si la versión indica explícitamente `"obligatorio actualizar"`).
 
 ---

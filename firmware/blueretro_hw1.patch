@@ -1,0 +1,928 @@
+diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
+index ba2efb3..760b787 100644
+--- a/main/CMakeLists.txt
++++ b/main/CMakeLists.txt
+@@ -8,6 +8,7 @@ set(cov_srcs
+     "adapter/macro.c"
+     "adapter/mapping_quirks.c"
+     "adapter/memory_card.c"
++    "adapter/port_ctrl.c"
+     "adapter/wired/npiso.c"
+     "adapter/wired/cdi.c"
+     "adapter/wired/saturn.c"
+diff --git a/main/adapter/adapter.c b/main/adapter/adapter.c
+index 9310da8..5dc5999 100644
+--- a/main/adapter/adapter.c
++++ b/main/adapter/adapter.c
+@@ -104,8 +104,11 @@ static uint32_t adapter_map_from_axis(struct map_cfg * map_cfg) {
+             if (dst_mask & out->desc[dst_btn_idx]) {
+                 /* Keep track of source axis type */
+                 out->axes[dst_axis_idx].relative = ctrl_input->axes[src_axis_idx].meta->relative;
+-                /* Dst is an axis */
+-                int32_t deadzone = (int32_t)(((float)map_cfg->perc_deadzone / 10000) * src_abs_max) + ctrl_input->axes[src_axis_idx].meta->deadzone;
++                /* Dst is an axis: perc_deadzone in 0.1% steps (0..255 -> 0.0%..25.5%, default 135 = 13.5%) */
++                int32_t deadzone = (int32_t)(((float)map_cfg->perc_deadzone / 1000) * src_abs_max) + ctrl_input->axes[src_axis_idx].meta->deadzone;
++                if (deadzone >= src_abs_max) {
++                    deadzone = src_abs_max - 1;
++                }
+                 /* Check if axis over deadzone */
+                 if (abs_src_value > deadzone) {
+                     int32_t value = abs_src_value - deadzone;
+diff --git a/main/bluetooth/att.c b/main/bluetooth/att.c
+index 1aad82b..c6975cf 100644
+--- a/main/bluetooth/att.c
++++ b/main/bluetooth/att.c
+@@ -141,6 +141,15 @@ void bt_att_cmd_exec_wr_rsp(uint16_t handle) {
+     bt_att_cmd(handle, BT_ATT_OP_EXEC_WRITE_RSP, 0);
+ }
+ 
++void bt_att_cmd_notify(uint16_t handle, uint16_t att_handle, uint8_t *data, uint32_t len) {
++    struct bt_att_notify *notify = (struct bt_att_notify *)bt_hci_pkt_tmp.att_data;
++
++    notify->handle = att_handle;
++    memcpy(notify->value, data, len);
++
++    bt_att_cmd(handle, BT_ATT_OP_NOTIFY, sizeof(notify->handle) + len);
++}
++
+ void bt_att_set_le_max_mtu(uint16_t le_max_mtu) {
+     max_mtu = le_max_mtu;
+     printf("# %s %d\n", __FUNCTION__, max_mtu);
+diff --git a/main/bluetooth/att.h b/main/bluetooth/att.h
+index ae204f2..5f7985e 100644
+--- a/main/bluetooth/att.h
++++ b/main/bluetooth/att.h
+@@ -22,6 +22,7 @@ void bt_att_cmd_write_cmd(uint16_t handle, uint16_t att_handle, uint8_t *data, u
+ void bt_att_cmd_wr_rsp(uint16_t handle);
+ void bt_att_cmd_prep_wr_rsp(uint16_t handle, uint8_t *data, uint32_t data_len);
+ void bt_att_cmd_exec_wr_rsp(uint16_t handle);
++void bt_att_cmd_notify(uint16_t handle, uint16_t att_handle, uint8_t *data, uint32_t len);
+ void bt_att_set_le_max_mtu(uint16_t le_max_mtu);
+ uint16_t bt_att_get_le_max_mtu(void);
+ 
+diff --git a/main/bluetooth/att_cfg.c b/main/bluetooth/att_cfg.c
+index 700ed48..ae2afc9 100644
+--- a/main/bluetooth/att_cfg.c
++++ b/main/bluetooth/att_cfg.c
+@@ -15,6 +15,7 @@
+ #include "zephyr/att.h"
+ #include "zephyr/gatt.h"
+ #include "adapter/config.h"
++#include "adapter/port_ctrl.h"
+ #include "adapter/memory_card.h"
+ #include "adapter/gameid.h"
+ #include "system/manager.h"
+@@ -78,7 +79,10 @@ enum {
+     BR_MC_DATA_CHRC_HDL,
+     BR_BD_ADDR_ATT_HDL,
+     BR_BD_ADDR_CHRC_HDL, /* Deprecated, use BR_CFG_CMD_CHRC_HDL */
+-    LAST_HDL = BR_BD_ADDR_CHRC_HDL,
++    BR_PORT_CTRL_ATT_HDL,
++    BR_PORT_CTRL_CHRC_HDL,
++    BR_PORT_CTRL_CCCD_HDL,
++    LAST_HDL = BR_PORT_CTRL_CCCD_HDL,
+     MAX_HDL,
+ };
+ 
+@@ -92,6 +96,13 @@ static uint16_t in_cfg_offset = 0;
+ static uint16_t in_cfg_id = 0;
+ static uint32_t mc_offset = 0;
+ static uint8_t cfg_cmd = 0;
++static uint16_t port_ctrl_cccd = 0;
++static struct port_ctrl_cmd port_ctrl_rsp = {
++    .cmd = PORT_CTRL_CMD_GET_STATUS,
++    .port_idx = 0,
++    .state = PORT_CTRL_STATE_BT,
++    .preset = PORT_CTRL_PRESET_XBOX,
++};
+ static DIR *d = NULL;
+ static struct dirent *dir = NULL;
+ 
+@@ -178,6 +189,9 @@ static void bt_att_cmd_blueretro_char_read_type_rsp(uint16_t handle, uint16_t st
+         case BR_MC_CTRL_CHRC_HDL:
+             *data++ = BT_GATT_CHRC_WRITE;
+             break;
++        case BR_PORT_CTRL_CHRC_HDL:
++            *data++ = BT_GATT_CHRC_READ | BT_GATT_CHRC_WRITE | BT_GATT_CHRC_WRITE_WITHOUT_RESP | BT_GATT_CHRC_NOTIFY;
++            break;
+         default:
+             *data++ = BT_GATT_CHRC_READ | BT_GATT_CHRC_WRITE;
+             break;
+@@ -214,8 +228,8 @@ static void bt_att_cmd_ppcp_rd_rsp(uint16_t handle) {
+ 
+     printf("# %s\n", __FUNCTION__);
+ 
+-    conn_param->min_interval = 6;
+-    conn_param->max_interval = 12;
++    conn_param->min_interval = 16;
++    conn_param->max_interval = 24;
+     conn_param->latency = 0;
+     conn_param->timeout = 960;
+ 
+@@ -377,6 +391,59 @@ static void bt_att_cfg_cmd_file_rsp(uint16_t handle) {
+     bt_att_cmd(handle, BT_ATT_OP_READ_RSP, len);
+ }
+ 
++static void bt_att_cmd_port_ctrl_rd_rsp(uint16_t handle) {
++    uint8_t state = PORT_CTRL_STATE_BT;
++    uint8_t preset = PORT_CTRL_PRESET_XBOX;
++
++    if (port_ctrl_get_port(port_ctrl_rsp.port_idx, &state, &preset) == ESP_OK) {
++        port_ctrl_rsp.state = state;
++        port_ctrl_rsp.preset = preset;
++    }
++    memcpy(bt_hci_pkt_tmp.att_data, &port_ctrl_rsp, sizeof(port_ctrl_rsp));
++    bt_att_cmd(handle, BT_ATT_OP_READ_RSP, sizeof(port_ctrl_rsp));
++}
++
++static void bt_att_cmd_port_ctrl_cccd_rd_rsp(uint16_t handle) {
++    *(uint16_t *)bt_hci_pkt_tmp.att_data = port_ctrl_cccd;
++    bt_att_cmd(handle, BT_ATT_OP_READ_RSP, sizeof(uint16_t));
++}
++
++static void bt_att_port_ctrl_wr_hdlr(struct bt_dev *device, uint8_t *data, uint32_t len, bool send_wr_rsp) {
++    bool notify = false;
++
++    if (len >= sizeof(struct port_ctrl_cmd)) {
++        struct port_ctrl_cmd *cmd = (struct port_ctrl_cmd *)data;
++        uint8_t state = PORT_CTRL_STATE_BT;
++        uint8_t preset = PORT_CTRL_PRESET_XBOX;
++
++        if (cmd->cmd == PORT_CTRL_CMD_GET_STATUS) {
++            if (port_ctrl_get_port(cmd->port_idx, &state, &preset) == ESP_OK) {
++                port_ctrl_rsp.cmd = PORT_CTRL_CMD_GET_STATUS;
++                port_ctrl_rsp.port_idx = cmd->port_idx;
++                port_ctrl_rsp.state = state;
++                port_ctrl_rsp.preset = preset;
++                notify = true;
++            }
++        }
++        else if (cmd->cmd == PORT_CTRL_CMD_SET_PORT) {
++            if (port_ctrl_set_port(cmd->port_idx, cmd->state, cmd->preset) == ESP_OK) {
++                port_ctrl_rsp.cmd = PORT_CTRL_CMD_SET_PORT;
++                port_ctrl_rsp.port_idx = cmd->port_idx;
++                port_ctrl_rsp.state = cmd->state;
++                port_ctrl_rsp.preset = cmd->preset;
++                notify = true;
++            }
++        }
++    }
++
++    if (send_wr_rsp) {
++        bt_att_cmd_wr_rsp(device->acl_handle);
++    }
++    if (notify && (port_ctrl_cccd & 0x0001)) {
++        bt_att_cmd_notify(device->acl_handle, BR_PORT_CTRL_CHRC_HDL, (uint8_t *)&port_ctrl_rsp, sizeof(port_ctrl_rsp));
++    }
++}
++
+ static void bt_att_cmd_read_group_rsp(uint16_t handle, uint16_t start, uint16_t end) {
+     struct bt_att_read_group_rsp *rd_grp_rsp = (struct bt_att_read_group_rsp *)bt_hci_pkt_tmp.att_data;
+     struct bt_att_group_data *gatt_data = (struct bt_att_group_data *)((uint8_t *)rd_grp_rsp->data + 0);
+@@ -560,7 +627,18 @@ void bt_att_cfg_hdlr(struct bt_dev *device, struct bt_hci_pkt *bt_hci_acl_pkt, u
+         {
+             struct bt_att_find_info_req *find_info_req = (struct bt_att_find_info_req *)bt_hci_acl_pkt->att_data;
+             printf("# BT_ATT_OP_FIND_INFO_REQ %04X %04X\n", find_info_req->start_handle, find_info_req->end_handle);
+-            bt_att_cmd_error_rsp(device->acl_handle, BT_ATT_OP_FIND_INFO_REQ, find_info_req->start_handle, BT_ATT_ERR_NOT_SUPPORTED);
++            if (find_info_req->start_handle <= BR_PORT_CTRL_CCCD_HDL &&
++                find_info_req->end_handle >= BR_PORT_CTRL_CCCD_HDL) {
++                struct bt_att_find_info_rsp *rsp = (struct bt_att_find_info_rsp *)bt_hci_pkt_tmp.att_data;
++                struct bt_att_info_16 *info = (struct bt_att_info_16 *)rsp->info;
++                rsp->format = BT_ATT_INFO_16;
++                info->handle = BR_PORT_CTRL_CCCD_HDL;
++                info->uuid = BT_UUID_GATT_CCC;
++                bt_att_cmd(device->acl_handle, BT_ATT_OP_FIND_INFO_RSP, sizeof(rsp->format) + sizeof(*info));
++            }
++            else {
++                bt_att_cmd_error_rsp(device->acl_handle, BT_ATT_OP_FIND_INFO_REQ, find_info_req->start_handle, BT_ATT_ERR_ATTRIBUTE_NOT_FOUND);
++            }
+             break;
+         }
+         case BT_ATT_OP_FIND_TYPE_REQ:
+@@ -594,6 +672,14 @@ void bt_att_cfg_hdlr(struct bt_dev *device, struct bt_hci_pkt *bt_hci_acl_pkt, u
+                     bt_att_cmd_error_rsp(device->acl_handle, BT_ATT_OP_READ_TYPE_REQ, rd_type_req->start_handle, BT_ATT_ERR_ATTRIBUTE_NOT_FOUND);
+                 }
+             }
++            else if (*(uint16_t *)rd_type_req->uuid == BT_UUID_GATT_CCC &&
++                     start <= BR_PORT_CTRL_CCCD_HDL && end >= BR_PORT_CTRL_CCCD_HDL) {
++                struct bt_att_read_type_rsp *rd_type_rsp = (struct bt_att_read_type_rsp *)bt_hci_pkt_tmp.att_data;
++                rd_type_rsp->len = 4;
++                rd_type_rsp->data->handle = BR_PORT_CTRL_CCCD_HDL;
++                *(uint16_t *)rd_type_rsp->data->value = port_ctrl_cccd;
++                bt_att_cmd(device->acl_handle, BT_ATT_OP_READ_TYPE_RSP, sizeof(rd_type_rsp->len) + rd_type_rsp->len);
++            }
+             else {
+                 bt_att_cmd_error_rsp(device->acl_handle, BT_ATT_OP_READ_TYPE_REQ, rd_type_req->start_handle, BT_ATT_ERR_ATTRIBUTE_NOT_FOUND);
+             }
+@@ -635,11 +721,17 @@ void bt_att_cfg_hdlr(struct bt_dev *device, struct bt_hci_pkt *bt_hci_acl_pkt, u
+                 case BR_BD_ADDR_CHRC_HDL:
+                     bt_att_cfg_cmd_bdaddr_rsp(device->acl_handle);
+                     break;
++                case BR_PORT_CTRL_CHRC_HDL:
++                    bt_att_cmd_port_ctrl_rd_rsp(device->acl_handle);
++                    break;
++                case BR_PORT_CTRL_CCCD_HDL:
++                    bt_att_cmd_port_ctrl_cccd_rd_rsp(device->acl_handle);
++                    break;
+                 case BR_CFG_CMD_CHRC_HDL:
+                     if (!atomic_test_bit(&device->flags, BT_DEV_PPCP_DONE)) {
+                         struct hci_cp_le_conn_update le_conn_update = {
+-                            .conn_interval_min = 6,
+-                            .conn_interval_max = 12,
++                            .conn_interval_min = 16,
++                            .conn_interval_max = 24,
+                             .conn_latency = 0,
+                             .supervision_timeout = 960,
+                             .min_ce_len = 0,
+@@ -750,12 +842,32 @@ void bt_att_cfg_hdlr(struct bt_dev *device, struct bt_hci_pkt *bt_hci_acl_pkt, u
+                     mc_offset += data_len;
+                     bt_att_cmd_wr_rsp(device->acl_handle);
+                     break;
++                case BR_PORT_CTRL_CHRC_HDL:
++                    bt_att_port_ctrl_wr_hdlr(device, wr_req->value, data_len, true);
++                    break;
++                case BR_PORT_CTRL_CCCD_HDL:
++                    if (data_len >= sizeof(uint16_t)) {
++                        port_ctrl_cccd = *(uint16_t *)wr_req->value;
++                    }
++                    bt_att_cmd_wr_rsp(device->acl_handle);
++                    break;
+                 default:
+                     bt_att_cmd_error_rsp(device->acl_handle, BT_ATT_OP_WRITE_REQ, wr_req->handle, BT_ATT_ERR_INVALID_HANDLE);
+                     break;
+             }
+             break;
+         }
++        case BT_ATT_OP_WRITE_CMD:
++        {
++            struct bt_att_write_cmd *wr_cmd = (struct bt_att_write_cmd *)bt_hci_acl_pkt->att_data;
++            uint32_t att_len = len - (BT_HCI_H4_HDR_SIZE + BT_HCI_ACL_HDR_SIZE + sizeof(struct bt_l2cap_hdr) + sizeof(struct bt_att_hdr));
++            uint32_t data_len = att_len - sizeof(wr_cmd->handle);
++
++            if (wr_cmd->handle == BR_PORT_CTRL_CHRC_HDL) {
++                bt_att_port_ctrl_wr_hdlr(device, wr_cmd->value, data_len, false);
++            }
++            break;
++        }
+         case BT_ATT_OP_PREPARE_WRITE_REQ:
+         {
+             struct bt_att_prepare_write_req *prep_wr_req = (struct bt_att_prepare_write_req *)bt_hci_acl_pkt->att_data;
+diff --git a/main/bluetooth/att_hid.c b/main/bluetooth/att_hid.c
+index afc679e..eed1fd6 100644
+--- a/main/bluetooth/att_hid.c
++++ b/main/bluetooth/att_hid.c
+@@ -395,11 +395,24 @@ static void bt_att_hid_process_ppcp_cfg(struct bt_dev *device,
+         struct bt_l2cap_conn_param_req *conn_param_req = (struct bt_l2cap_conn_param_req *)data;
+         struct hci_cp_le_conn_update le_conn_update = {0};
+ 
++        uint16_t min_int = conn_param_req->min_interval;
++        uint16_t max_int = conn_param_req->max_interval;
++        uint16_t timeout = conn_param_req->timeout;
++        if (min_int < 12) {
++            min_int = 12; /* 15 ms min for 4+ simultaneous BLE controllers */
++        }
++        if (max_int < min_int) {
++            max_int = min_int + 4;
++        }
++        if (timeout < 500) {
++            timeout = 500;
++        }
++
+         le_conn_update.handle = device->acl_handle;
+-        le_conn_update.conn_interval_min = conn_param_req->min_interval;
+-        le_conn_update.conn_interval_max = conn_param_req->max_interval;
++        le_conn_update.conn_interval_min = min_int;
++        le_conn_update.conn_interval_max = max_int;
+         le_conn_update.conn_latency = conn_param_req->latency;
+-        le_conn_update.supervision_timeout = conn_param_req->timeout;
++        le_conn_update.supervision_timeout = timeout;
+         le_conn_update.min_ce_len = 0;
+         le_conn_update.max_ce_len = 0;
+ 
+diff --git a/main/bluetooth/hci.c b/main/bluetooth/hci.c
+index 9217881..e74caf5 100644
+--- a/main/bluetooth/hci.c
++++ b/main/bluetooth/hci.c
+@@ -835,8 +835,9 @@ static void bt_hci_cmd_le_set_adv_data(void *cp) {
+ }
+ 
+ static void bt_hci_cmd_le_set_scan_rsp_data(void *cp) {
++    /* Advertise BlueRetro primary GATT service UUID: 56830f56-5180-fab0-314b-2fa176799a00 */
+     uint8_t scan_rsp[] = {
+-        0x11, BT_DATA_UUID128_ALL, 0x56, 0x9a, 0x79, 0x76, 0xa1, 0x2f, 0x4b, 0x31, 0xb0, 0xfa, 0x80, 0x51, 0x56, 0x0f, 0x83, 0x00
++        0x11, BT_DATA_UUID128_ALL, 0x00, 0x9a, 0x79, 0x76, 0xa1, 0x2f, 0x4b, 0x31, 0xb0, 0xfa, 0x80, 0x51, 0x56, 0x0f, 0x83, 0x56
+     };
+     struct bt_hci_cp_le_set_scan_rsp_data *le_set_scan_rsp_data = (struct bt_hci_cp_le_set_scan_rsp_data *)&bt_hci_pkt_tmp.cp;
+     printf("# %s\n", __FUNCTION__);
+@@ -908,14 +909,15 @@ static void bt_hci_cmd_le_create_conn(void *bdaddr_le) {
+ 
+     memcpy((void *)&le_create_conn->peer_addr, bdaddr_le, sizeof(le_create_conn->peer_addr));
+ 
+-    le_create_conn->scan_interval = 18;
+-    le_create_conn->scan_window = 18;
++    le_create_conn->scan_interval = 48;
++    le_create_conn->scan_window = 24;
+     le_create_conn->filter_policy = 0x00;
+     le_create_conn->own_addr_type = 0x00;
+-    le_create_conn->conn_interval_min = 6;
+-    le_create_conn->conn_interval_max = 12;
++    /* 15-20ms interval + 5s timeout so 4+ BLE controllers (Xbox Series) fit on ESP32 radio */
++    le_create_conn->conn_interval_min = 12;
++    le_create_conn->conn_interval_max = 16;
+     le_create_conn->conn_latency = 0;
+-    le_create_conn->supervision_timeout = 300;
++    le_create_conn->supervision_timeout = 500;
+     le_create_conn->min_ce_len = 0;
+     le_create_conn->max_ce_len = 0;
+ 
+@@ -1067,7 +1069,25 @@ static void bt_hci_le_meta_evt_hdlr(struct bt_hci_pkt *bt_hci_evt_pkt) {
+                         bt_smp_pairing_start(device);
+                     }
+                     bt_hci_cmd_le_set_scan_enable(0);
+-                    bt_hci_cmd_le_set_scan_param_active();
++                    if (inquiry_state) {
++                        uint32_t active_cnt = 0;
++                        for (uint32_t i = 0; i < BT_MAX_DEV; i++) {
++                            struct bt_dev *tmp = NULL;
++                            bt_host_get_dev_from_id(i, &tmp);
++                            if (tmp && atomic_test_bit(&tmp->flags, BT_DEV_DEVICE_FOUND)) {
++                                active_cnt++;
++                            }
++                        }
++                        if (active_cnt < 4) {
++                            bt_hci_cmd_le_set_scan_param_active();
++                        }
++                        else {
++                            bt_hci_cmd_le_set_scan_param_passive();
++                        }
++                    }
++                    else {
++                        bt_hci_cmd_le_set_scan_param_passive();
++                    }
+                     bt_hci_cmd_le_set_scan_enable(1);
+                 }
+             }
+diff --git a/main/bluetooth/l2cap.c b/main/bluetooth/l2cap.c
+index f1d0765..2b38a2a 100644
+--- a/main/bluetooth/l2cap.c
++++ b/main/bluetooth/l2cap.c
+@@ -371,11 +371,24 @@ void bt_l2cap_le_sig_hdlr(struct bt_dev *device, struct bt_hci_pkt *bt_hci_acl_p
+             struct hci_cp_le_conn_update le_conn_update = {0};
+             printf("# BT_L2CAP_CONN_PARAM_REQ\n");
+ 
++            uint16_t min_int = conn_param_req->min_interval;
++            uint16_t max_int = conn_param_req->max_interval;
++            uint16_t timeout = conn_param_req->timeout;
++            if (min_int < 12) {
++                min_int = 12; /* 15 ms min for 4+ simultaneous BLE controllers */
++            }
++            if (max_int < min_int) {
++                max_int = min_int + 4;
++            }
++            if (timeout < 500) {
++                timeout = 500;
++            }
++
+             le_conn_update.handle = device->acl_handle;
+-            le_conn_update.conn_interval_min = conn_param_req->min_interval;
+-            le_conn_update.conn_interval_max = conn_param_req->max_interval;
++            le_conn_update.conn_interval_min = min_int;
++            le_conn_update.conn_interval_max = max_int;
+             le_conn_update.conn_latency = conn_param_req->latency;
+-            le_conn_update.supervision_timeout = conn_param_req->timeout;
++            le_conn_update.supervision_timeout = timeout;
+             le_conn_update.min_ce_len = 0;
+             le_conn_update.max_ce_len = 0;
+ 
+diff --git a/main/linker.lf b/main/linker.lf
+index cb4c37a..1f22568 100644
+--- a/main/linker.lf
++++ b/main/linker.lf
+@@ -2,22 +2,27 @@
+ archive: libmain.a
+ entries:
+     main (noflash)
++    main:wl_init_task (default)
++    main:app_main (default)
+     atomic (noflash)
+     core0_stall (noflash)
+     core0_stall_highint_hdl (noflash)
+     gpio (noflash)
+     intr (noflash)
+-    led (noflash)
+     delay (noflash)
+     detect (noflash)
+     wired_bare (noflash)
++    wired_bare:wired_bare_port_set_state (default)
+     cdi_uart (noflash)
+     jvs_uart (noflash)
+     maple (noflash)
+     npiso_io (noflash)
+     nsi (noflash)
++    nsi:n64_port_set_hiz (default)
++    nsi:gc_port_set_hiz (default)
+     pcfx_spi (noflash)
+     ps_spi (noflash)
++    ps_spi:ps_port_set_hiz (default)
+     real_spi (noflash)
+     snes_spi (noflash)
+     sega_io (noflash)
+diff --git a/main/main.c b/main/main.c
+index 041d4f8..c70ba81 100644
+--- a/main/main.c
++++ b/main/main.c
+@@ -19,6 +19,7 @@
+ #include "adapter/adapter.h"
+ #include "adapter/adapter_debug.h"
+ #include "adapter/config.h"
++#include "adapter/port_ctrl.h"
+ #include "bluetooth/host.h"
+ #include "wired/detect.h"
+ #include "wired/wired_bare.h"
+@@ -110,6 +111,7 @@ static void wl_init_task(void *arg) {
+     }
+     ESP_ERROR_CHECK(ret);
+ 
++    port_ctrl_init_nvs();
+     config_init(DEFAULT_CFG);
+     mc_init_mem();
+ 
+diff --git a/main/system/gpio.c b/main/system/gpio.c
+index 5b3526f..f216bac 100644
+--- a/main/system/gpio.c
++++ b/main/system/gpio.c
+@@ -377,14 +377,22 @@ int32_t gpio_config_iram(const gpio_config_t *pGPIOConfig)
+     return ESP_OK;
+ }
+ 
+-int32_t gpio_reset_iram(gpio_num_t gpio_num) {
++static int32_t gpio_reset_common_iram(gpio_num_t gpio_num, gpio_mode_t mode, gpio_pullup_t pull_up) {
+     gpio_config_t cfg = {
+         .pin_bit_mask = BIT64(gpio_num),
+-        .mode = GPIO_MODE_DISABLE,
+-        //for powersave reasons, the GPIO should not be floating, select pullup
+-        .pull_up_en = true,
+-        .pull_down_en = false,
++        .mode = mode,
++        .pull_up_en = pull_up,
++        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+         .intr_type = GPIO_INTR_DISABLE,
+     };
+     return gpio_config_iram(&cfg);
+ }
++
++int32_t gpio_reset_iram(gpio_num_t gpio_num) {
++    //for powersave reasons, the GPIO should not be floating, select pullup
++    return gpio_reset_common_iram(gpio_num, GPIO_MODE_DISABLE, GPIO_PULLUP_ENABLE);
++}
++
++int32_t gpio_set_hiz_iram(gpio_num_t gpio_num) {
++    return gpio_reset_common_iram(gpio_num, GPIO_MODE_INPUT, GPIO_PULLUP_DISABLE);
++}
+diff --git a/main/system/gpio.h b/main/system/gpio.h
+index d582979..90579dd 100644
+--- a/main/system/gpio.h
++++ b/main/system/gpio.h
+@@ -28,5 +28,6 @@ int32_t gpio_set_pull_mode_iram(gpio_num_t gpio_num, gpio_pull_mode_t pull);
+ int32_t gpio_set_direction_iram(gpio_num_t gpio_num, gpio_mode_t mode);
+ int32_t gpio_config_iram(const gpio_config_t *pGPIOConfig);
+ int32_t gpio_reset_iram(gpio_num_t gpio_num);
++int32_t gpio_set_hiz_iram(gpio_num_t gpio_num);
+ 
+ #endif /* _GPIO_H_ */
+diff --git a/main/system/manager.c b/main/system/manager.c
+index e6b30a3..646acf9 100644
+--- a/main/system/manager.c
++++ b/main/system/manager.c
+@@ -20,6 +20,7 @@
+ #include "adapter/adapter.h"
+ #include "adapter/config.h"
+ #include "adapter/memory_card.h"
++#include "adapter/port_ctrl.h"
+ #include "bluetooth/host.h"
+ #include "bluetooth/hci.h"
+ #include "wired/wired_bare.h"
+@@ -279,7 +280,7 @@ static void wired_port_hdl(void) {
+         bt_host_get_dev_from_id(i, &device);
+ 
+         for (; j < hw_config.port_cnt; j++) {
+-            if (sense_port_is_empty(j)) {
++            if (sense_port_is_empty(j) && port_ctrl_is_port_enabled(j)) {
+                 j++;
+                 break;
+             }
+@@ -336,10 +337,9 @@ static void wired_port_hdl(void) {
+         }
+ #endif
+     }
+-    if (hw_config.hotplug) {
+-        if (port_state != port_mask) {
+-            update++;
+-        }
++    port_mask &= port_ctrl_get_enable_mask();
++    if (port_state != port_mask) {
++        update++;
+     }
+     if (update && !mc_get_state()) {
+         printf("# %s: Update ports state: %04X\n", __FUNCTION__, port_mask);
+@@ -532,6 +532,7 @@ static void sys_mgr_factory_reset(void) {
+     }
+ 
+     fs_reset();
++    port_ctrl_reset_nvs();
+     printf("BlueRetro factory reset\n");
+     bt_host_disconnect_all();
+     vTaskDelay(1000 / portTICK_PERIOD_MS);
+diff --git a/main/wired/nsi.c b/main/wired/nsi.c
+index 43d3ef7..3e55be2 100644
+--- a/main/wired/nsi.c
++++ b/main/wired/nsi.c
+@@ -16,6 +16,7 @@
+ #include "tools/util.h"
+ #include "adapter/adapter.h"
+ #include "adapter/config.h"
++#include "adapter/port_ctrl.h"
+ #include "adapter/memory_card.h"
+ #include "adapter/wired/n64.h"
+ #include "adapter/wired/gc.h"
+@@ -109,6 +110,7 @@ static uint8_t ctrl_mem_banksel = 0;
+ static uint8_t ctrl_init = 0;
+ static uint32_t gc_l_trig_prev_state[4] = {0};
+ static uint32_t gc_r_trig_prev_state[4] = {0};
++static uint8_t nsi_port_state[4] = {1, 1, 1, 1};
+ 
+ static inline void load_mouse_axes(uint8_t port, uint8_t *axes) {
+     uint8_t *relative = (uint8_t *)(wired_adapter.data[port].output + 2);
+@@ -565,6 +567,9 @@ static unsigned n64_isr(unsigned cause) {
+         i = __builtin_ffs(status) - 1;
+         status &= ~(1 << i);
+         channel = i / 3;
++        if (!nsi_port_state[channel]) {
++            continue;
++        }
+         switch (i % 3) {
+             /* TX End */
+             case 0:
+@@ -637,6 +642,9 @@ static unsigned gc_isr(unsigned cause) {
+         status &= ~(1 << i);
+         channel = i / 3;
+         port = channel / 2;
++        if (!nsi_port_state[port]) {
++            continue;
++        }
+         switch (i % 3) {
+             /* TX End */
+             case 0:
+@@ -683,7 +691,7 @@ void nsi_init(uint32_t package) {
+ 
+     RMT.apb_conf.fifo_mask = 1;
+ 
+-    nsi_port_cfg(0xF);
++    nsi_port_cfg(port_ctrl_get_enable_mask());
+ 
+     for (uint32_t i = 0; i < ARRAY_SIZE(gpio_pin); i++) {
+         RMT.conf_ch[rmt_ch[i][system]].conf0.div_cnt = 40; /* 80MHz (APB CLK) / 40 = 0.5us TICK */;
+@@ -703,24 +711,82 @@ void nsi_init(uint32_t package) {
+         RMT.conf_ch[rmt_ch[i][system]].conf1.rx_filter_thres = 0; /* No minimum length */
+         RMT.conf_ch[rmt_ch[i][system]].conf1.rx_filter_en = 0;
+ 
+-        rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_TX_DONE(rmt_ch[i][system]), 1);
+-        rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_RX_DONE(rmt_ch[i][system]), 1);
+-        rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_RX_ERROR(rmt_ch[i][system]), 1);
++        if (nsi_port_state[i]) {
++            rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_TX_DONE(rmt_ch[i][system]), 1);
++            rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_RX_DONE(rmt_ch[i][system]), 1);
++            rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_RX_ERROR(rmt_ch[i][system]), 1);
+ 
+-        rmt_ll_rx_enable(&RMT, rmt_ch[i][system], 0);
+-        rmt_ll_rx_reset_pointer(&RMT, rmt_ch[i][system]);
+-        rmt_ll_clear_interrupt_status(&RMT, RMT_LL_EVENT_RX_DONE(rmt_ch[i][system]));
+-        rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_RX_DONE(rmt_ch[i][system]), 1);
+-        rmt_ll_rx_enable(&RMT, rmt_ch[i][system], 1);
++            rmt_ll_rx_enable(&RMT, rmt_ch[i][system], 0);
++            rmt_ll_rx_reset_pointer(&RMT, rmt_ch[i][system]);
++            rmt_ll_clear_interrupt_status(&RMT, RMT_LL_EVENT_RX_DONE(rmt_ch[i][system]));
++            rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_RX_DONE(rmt_ch[i][system]), 1);
++            rmt_ll_rx_enable(&RMT, rmt_ch[i][system], 1);
++        }
++        else {
++            rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_TX_DONE(rmt_ch[i][system]), 0);
++            rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_RX_DONE(rmt_ch[i][system]), 0);
++            rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_RX_ERROR(rmt_ch[i][system]), 0);
++            rmt_ll_rx_enable(&RMT, rmt_ch[i][system], 0);
++        }
+     }
+ 
+     intexc_alloc_iram(ETS_RMT_INTR_SOURCE, 19, wired_adapter.system_id == N64 ? n64_isr : gc_isr);
+ }
+ 
++void nsi_port_set_state(uint8_t port, bool enable) {
++    uint32_t system = (wired_adapter.system_id == N64) ? 0 : 1;
++    uint8_t ch;
++
++    if (port >= ARRAY_SIZE(gpio_pin)) {
++        return;
++    }
++
++    ch = rmt_ch[port][system];
++    nsi_port_state[port] = enable ? 1 : 0;
++
++    if (enable) {
++        PIN_FUNC_SELECT(GPIO_PIN_MUX_REG_IRAM[gpio_pin[port]], PIN_FUNC_GPIO);
++        gpio_set_direction_iram(gpio_pin[port], GPIO_MODE_INPUT_OUTPUT_OD);
++        gpio_matrix_out(gpio_pin[port], RMT_SIG_OUT0_IDX + ch, 0, 0);
++        gpio_matrix_in(gpio_pin[port], RMT_SIG_IN0_IDX + ch, 0);
++
++        rmt_ll_rx_enable(&RMT, ch, 0);
++        rmt_ll_rx_reset_pointer(&RMT, ch);
++        rmt_ll_clear_interrupt_status(&RMT, RMT_LL_EVENT_TX_DONE(ch));
++        rmt_ll_clear_interrupt_status(&RMT, RMT_LL_EVENT_RX_DONE(ch));
++        rmt_ll_clear_interrupt_status(&RMT, RMT_LL_EVENT_RX_ERROR(ch));
++        rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_TX_DONE(ch), 1);
++        rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_RX_DONE(ch), 1);
++        rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_RX_ERROR(ch), 1);
++        rmt_ll_rx_enable(&RMT, ch, 1);
++    }
++    else {
++        rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_TX_DONE(ch), 0);
++        rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_RX_DONE(ch), 0);
++        rmt_ll_enable_interrupt(&RMT, RMT_LL_EVENT_RX_ERROR(ch), 0);
++        rmt_ll_rx_enable(&RMT, ch, 0);
++        rmt_ll_clear_interrupt_status(&RMT, RMT_LL_EVENT_TX_DONE(ch));
++        rmt_ll_clear_interrupt_status(&RMT, RMT_LL_EVENT_RX_DONE(ch));
++        rmt_ll_clear_interrupt_status(&RMT, RMT_LL_EVENT_RX_ERROR(ch));
++
++        gpio_matrix_in(GPIO_MATRIX_CONST_ONE_INPUT, RMT_SIG_IN0_IDX + ch, 0);
++        gpio_set_hiz_iram(gpio_pin[port]);
++    }
++}
++
++void n64_port_set_hiz(uint8_t port, bool enable) {
++    nsi_port_set_state(port, !enable);
++}
++
++void gc_port_set_hiz(uint8_t port, bool enable) {
++    nsi_port_set_state(port, !enable);
++}
++
+ void nsi_port_cfg(uint16_t mask) {
+     uint32_t system = (wired_adapter.system_id == N64) ? 0 : 1;
+ 
+     for (uint32_t i = 0; i < ARRAY_SIZE(gpio_pin); i++) {
++        nsi_port_state[i] = (mask & 0x1) ? 1 : 0;
+ 
+         if (mask & 0x1) {
+             PIN_FUNC_SELECT(GPIO_PIN_MUX_REG_IRAM[gpio_pin[i]], PIN_FUNC_GPIO);
+@@ -730,7 +796,7 @@ void nsi_port_cfg(uint16_t mask) {
+             gpio_matrix_in(gpio_pin[i], RMT_SIG_IN0_IDX + rmt_ch[i][system], 0);
+         }
+         else {
+-            gpio_reset_iram(gpio_pin[i]);
++            gpio_set_hiz_iram(gpio_pin[i]);
+             gpio_matrix_in(GPIO_MATRIX_CONST_ONE_INPUT, RMT_SIG_IN0_IDX + rmt_ch[i][system], 0);
+         }
+         mask >>= 1;
+diff --git a/main/wired/nsi.h b/main/wired/nsi.h
+index 87e362c..ed83db1 100644
+--- a/main/wired/nsi.h
++++ b/main/wired/nsi.h
+@@ -6,9 +6,13 @@
+ #ifndef _NSI_H_
+ #define _NSI_H_
+ 
++#include <stdbool.h>
+ #include <stdint.h>
+ 
+ void nsi_init(uint32_t package);
+ void nsi_port_cfg(uint16_t mask);
++void n64_port_set_hiz(uint8_t port, bool enable);
++void gc_port_set_hiz(uint8_t port, bool enable);
++void nsi_port_set_state(uint8_t port, bool enable);
+ 
+ #endif  /* _NSI_H_ */
+diff --git a/main/wired/ps_spi.c b/main/wired/ps_spi.c
+index 4ec8f48..3597f71 100644
+--- a/main/wired/ps_spi.c
++++ b/main/wired/ps_spi.c
+@@ -20,6 +20,7 @@
+ #include "tools/util.h"
+ #include "adapter/adapter.h"
+ #include "adapter/config.h"
++#include "adapter/port_ctrl.h"
+ #include "adapter/memory_card.h"
+ #include "adapter/kb_monitor.h"
+ #include "adapter/wired/ps.h"
+@@ -113,6 +114,12 @@ enum {
+ #define PS_PORT_MAX 2
+ #define MT_PORT_MAX 4
+ 
++static uint8_t ps_port_state[PS_PORT_MAX] = {1, 1};
++static const uint8_t ps_hw_pins[PS_PORT_MAX][5] = {
++    {P1_DTR_PIN, P1_SCK_PIN, P1_TXD_PIN, P1_RXD_PIN, P1_DSR_PIN},
++    {P2_DTR_PIN, P2_SCK_PIN, P2_TXD_PIN, P2_RXD_PIN, P2_DSR_PIN},
++};
++
+ struct ps_ctrl_port {
+     struct spi_cfg cfg;
+     spi_dev_t *spi_hw;
+@@ -704,6 +711,9 @@ static void packet_end(void *arg) {
+     }
+ 
+     for (uint32_t i = 0; i < PS_PORT_MAX; i++) {
++        if (!ps_port_state[i]) {
++            continue;
++        }
+         if (port_int[i]) {
+             struct ps_ctrl_port *port = &ps_ctrl_ports[i];
+             set_output_state(port->id, 0);
+@@ -784,6 +794,11 @@ static void packet_end(void *arg) {
+ 
+ static void spi_isr(void* arg) {
+     struct ps_ctrl_port *port = (struct ps_ctrl_port *)arg;
++    if (!ps_port_state[port->id]) {
++        port->spi_hw->slave.trans_inten = 0;
++        port->spi_hw->slave.trans_done = 0;
++        return;
++    }
+     if (port->root_dev_type == DEV_PSX_MULTITAP && port->mt_state && port->idx > 10) {
+         delay_us(0);
+     }
+@@ -995,7 +1010,7 @@ inner_break:
+     }
+ 
+     /* DTR */
+-    ps_spi_port_cfg(0x3);
++    ps_spi_port_cfg(port_ctrl_get_enable_mask());
+ 
+     /* DSR */
+     gpio_set_level_iram(P1_DSR_PIN, 1);
+@@ -1036,6 +1051,9 @@ inner_break:
+ 
+     for (uint32_t i = 0; i < PS_PORT_MAX; i++) {
+         spi_init(&ps_ctrl_ports[i].cfg);
++        if (!ps_port_state[i]) {
++            ps_spi_port_set_state(i, false);
++        }
+     }
+ 
+     intexc_alloc_iram(ETS_SPI2_INTR_SOURCE, SPI2_HSPI_INTR_NUM, isr_dispatch);
+@@ -1043,11 +1061,75 @@ inner_break:
+     intexc_alloc_iram(ETS_GPIO_INTR_SOURCE, GPIO_INTR_NUM, isr_dispatch);
+ }
+ 
++void ps_spi_port_set_state(uint8_t port, bool enable) {
++    uint32_t dtr_sig[PS_PORT_MAX] = {HSPICS0_IN_IDX, VSPICS0_IN_IDX};
++    uint32_t sck_sig[PS_PORT_MAX] = {HSPICLK_IN_IDX, VSPICLK_IN_IDX};
++    uint32_t txd_sig[PS_PORT_MAX] = {HSPID_IN_IDX, VSPID_IN_IDX};
++
++    if (port >= PS_PORT_MAX) {
++        return;
++    }
++
++    ps_port_state[port] = enable ? 1 : 0;
++
++    if (enable) {
++        gpio_config_t io_conf = {
++            .mode = GPIO_MODE_INPUT,
++            .intr_type = GPIO_PIN_INTR_POSEDGE,
++            .pull_down_en = GPIO_PULLDOWN_DISABLE,
++            .pull_up_en = GPIO_PULLUP_DISABLE,
++            .pin_bit_mask = 1ULL << ps_hw_pins[port][PS_SPI_DTR],
++        };
++        gpio_config_iram(&io_conf);
++        gpio_matrix_in(ps_hw_pins[port][PS_SPI_DTR], dtr_sig[port], 0);
++
++        gpio_set_level_iram(ps_hw_pins[port][PS_SPI_DSR], 1);
++        gpio_set_direction_iram(ps_hw_pins[port][PS_SPI_DSR], GPIO_MODE_INPUT);
++
++        gpio_set_level_iram(ps_hw_pins[port][PS_SPI_RXD], 1);
++        gpio_set_direction_iram(ps_hw_pins[port][PS_SPI_RXD], GPIO_MODE_INPUT);
++        PIN_FUNC_SELECT(GPIO_PIN_MUX_REG_IRAM[ps_hw_pins[port][PS_SPI_RXD]], PIN_FUNC_GPIO);
++
++        gpio_set_pull_mode_iram(ps_hw_pins[port][PS_SPI_TXD], GPIO_PULLUP_ONLY);
++        gpio_set_direction_iram(ps_hw_pins[port][PS_SPI_TXD], GPIO_MODE_INPUT);
++        gpio_matrix_in(ps_hw_pins[port][PS_SPI_TXD], txd_sig[port], false);
++        PIN_FUNC_SELECT(GPIO_PIN_MUX_REG_IRAM[ps_hw_pins[port][PS_SPI_TXD]], PIN_FUNC_GPIO);
++
++        gpio_set_pull_mode_iram(ps_hw_pins[port][PS_SPI_SCK], GPIO_PULLUP_ONLY);
++        gpio_set_direction_iram(ps_hw_pins[port][PS_SPI_SCK], GPIO_MODE_INPUT);
++        gpio_matrix_in(ps_hw_pins[port][PS_SPI_SCK], sck_sig[port], false);
++        PIN_FUNC_SELECT(GPIO_PIN_MUX_REG_IRAM[ps_hw_pins[port][PS_SPI_SCK]], PIN_FUNC_GPIO);
++
++        ps_ctrl_ports[port].idx = 0;
++        ps_ctrl_ports[port].valid = 0;
++        ps_ctrl_ports[port].spi_hw->slave.trans_done = 0;
++        ps_ctrl_ports[port].spi_hw->slave.trans_inten = 1;
++    }
++    else {
++        ps_ctrl_ports[port].spi_hw->slave.trans_inten = 0;
++        ps_ctrl_ports[port].spi_hw->slave.trans_done = 0;
++        ps_ctrl_ports[port].valid = 0;
++
++        gpio_matrix_in(GPIO_MATRIX_CONST_ONE_INPUT, dtr_sig[port], 0);
++        gpio_matrix_in(GPIO_MATRIX_CONST_ONE_INPUT, sck_sig[port], 0);
++        gpio_matrix_in(GPIO_MATRIX_CONST_ONE_INPUT, txd_sig[port], 0);
++
++        for (uint32_t j = 0; j < 5; j++) {
++            gpio_set_hiz_iram(ps_hw_pins[port][j]);
++        }
++    }
++}
++
++void ps_port_set_hiz(uint8_t port, bool enable) {
++    ps_spi_port_set_state(port, !enable);
++}
++
+ void ps_spi_port_cfg(uint16_t mask) {
+     uint32_t signals[PS_PORT_MAX] = {HSPICS0_IN_IDX, VSPICS0_IN_IDX};
+     uint32_t gpio_pin[PS_PORT_MAX] = {P1_DTR_PIN, P2_DTR_PIN};
+ 
+     for (uint32_t i = 0; i < PS_PORT_MAX; i++) {
++        ps_port_state[i] = (mask & 0x1) ? 1 : 0;
+ 
+         if (mask & 0x1) {
+             gpio_config_t io_conf = {
+@@ -1062,7 +1144,7 @@ void ps_spi_port_cfg(uint16_t mask) {
+             gpio_matrix_in(gpio_pin[i], signals[i], 0);
+         }
+         else {
+-            gpio_reset_iram(gpio_pin[i]);
++            gpio_set_hiz_iram(gpio_pin[i]);
+             gpio_matrix_in(GPIO_MATRIX_CONST_ONE_INPUT, signals[i], 0);
+         }
+         mask >>= 1;
+diff --git a/main/wired/ps_spi.h b/main/wired/ps_spi.h
+index f913411..516342f 100644
+--- a/main/wired/ps_spi.h
++++ b/main/wired/ps_spi.h
+@@ -6,7 +6,12 @@
+ #ifndef _PS_SPI_H_
+ #define _PS_SPI_H_
+ 
++#include <stdbool.h>
++#include <stdint.h>
++
+ void ps_spi_init(uint32_t package);
+ void ps_spi_port_cfg(uint16_t mask);
++void ps_port_set_hiz(uint8_t port, bool enable);
++void ps_spi_port_set_state(uint8_t port, bool enable);
+ 
+ #endif /* _PS_SPI_H_ */
+diff --git a/main/wired/wired_bare.c b/main/wired/wired_bare.c
+index 4b3183d..199f67b 100644
+--- a/main/wired/wired_bare.c
++++ b/main/wired/wired_bare.c
+@@ -19,6 +19,7 @@
+ #include "jag_io.h"
+ #include "wii_i2c.h"
+ #include "adapter/adapter.h"
++#include "adapter/port_ctrl.h"
+ #include "wired_bare.h"
+ 
+ #define SPI_LL_RST_MASK (SPI_OUT_RST | SPI_IN_RST | SPI_AHBM_RST | SPI_AHBM_FIFO_RST)
+@@ -120,6 +121,24 @@ void wired_bare_port_cfg(uint16_t mask) {
+     }
+ }
+ 
++void wired_bare_port_set_state(uint8_t port, bool enable) {
++    switch (wired_adapter.system_id) {
++        case N64:
++        case GC:
++            nsi_port_set_state(port, enable);
++            break;
++        case PSX:
++        case PS2:
++            ps_spi_port_set_state(port, enable);
++            break;
++        default:
++            if (wired_port_cfg[wired_adapter.system_id]) {
++                wired_port_cfg[wired_adapter.system_id](port_ctrl_get_enable_mask());
++            }
++            break;
++    }
++}
++
+ const char *wired_get_sys_name(void) {
+     return sys_name[wired_adapter.system_id];
+ }
+diff --git a/main/wired/wired_bare.h b/main/wired/wired_bare.h
+index f650e39..009fcd5 100644
+--- a/main/wired/wired_bare.h
++++ b/main/wired/wired_bare.h
+@@ -6,6 +6,8 @@
+ #ifndef _WIRED_BARE_H_
+ #define _WIRED_BARE_H_
+ 
++#include <stdbool.h>
++#include <stdint.h>
+ #include <soc/spi_periph.h>
+ 
+ #if defined(CONFIG_BLUERETRO_SYSTEM_PARALLEL_1P)
+@@ -73,6 +75,7 @@ struct spi_cfg {
+ 
+ void wired_bare_init(uint32_t package);
+ void wired_bare_port_cfg(uint16_t mask);
++void wired_bare_port_set_state(uint8_t port, bool enable);
+ const char *wired_get_sys_name(void);
+ void spi_init(struct spi_cfg *cfg);
+ 

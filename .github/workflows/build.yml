@@ -1,4 +1,4 @@
-name: Build BlueRetro Controller (Android)
+name: Build BlueRetro Controller (Android + HW1 Firmwares)
 
 on:
   push:
@@ -10,11 +10,81 @@ permissions:
   contents: write
 
 jobs:
+  build-firmware:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/darthcloud/idf-blueretro:v5.5.0_2024-12-02
+    steps:
+      - name: Clonar repositorio de la app (parches de firmware)
+        run: |
+          git clone --depth 1 -b "${{ github.ref_name }}" https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git app-repo
+
+      - name: Clonar BlueRetro base y aplicar parches HW1
+        run: |
+          git clone https://github.com/darthcloud/BlueRetro.git BlueRetro
+          cd BlueRetro
+          git checkout e1a9831a875f5313a923160a1379a7ebbfaa2b11
+          git submodule update --init --recursive --depth 1
+          cp ../app-repo/firmware/port_ctrl.h main/adapter/port_ctrl.h
+          cp ../app-repo/firmware/port_ctrl.c main/adapter/port_ctrl.c
+          git apply --check ../app-repo/firmware/blueretro_hw1.patch
+          git apply ../app-repo/firmware/blueretro_hw1.patch
+
+      - name: Compilar los 22 firmwares BlueRetro HW1 modificados
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          APP_VER=$(grep '^version:' app-repo/pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
+          mkdir -p out-firmware
+          cd BlueRetro
+          CONFIGS=(
+            universal n64 gamecube playstation
+            nes snes genesis saturn dreamcast
+            pc_engine 3do jaguar cdi pcfx
+            virtualboy wii_extension gbahd jvs_arcade
+            parallel_1p parallel_1p_3v3 parallel_2p parallel_2p_3v3
+          )
+          for cfg in "${CONFIGS[@]}"; do
+            echo "=== Compilando BlueRetro HW1: ${cfg} ==="
+            printf "v%s-mod hw1 %s" "$APP_VER" "$cfg" | cut -c -31 > version.txt
+            cp "configs/hw1/${cfg}" sdkconfig
+            rm -f build/BlueRetro_hw1_*.bin
+            BR_HW=_hw1 BR_SYS="_${cfg}" idf.py reconfigure build
+            cp "build/BlueRetro_hw1_${cfg}.bin" "../out-firmware/BlueRetro_hw1_${cfg}.bin"
+            if [ ! -f "../out-firmware/bootloader.bin" ]; then
+              cp build/bootloader/bootloader.bin ../out-firmware/bootloader.bin
+              cp build/partition_table/partition-table.bin ../out-firmware/partition-table.bin
+              cp build/ota_data_initial.bin ../out-firmware/ota_data_initial.bin
+            fi
+          done
+          ls -lh ../out-firmware/
+
+      - name: Subir firmwares HW1 compilados
+        uses: actions/upload-artifact@v4
+        with:
+          name: blueretro-hw1-firmwares
+          path: out-firmware/*.bin
+          if-no-files-found: error
+
   build-android:
+    needs: [ build-firmware ]
     runs-on: ubuntu-latest
     steps:
       - name: Clonar repositorio
         run: git clone --depth 1 -b "${{ github.ref_name }}" https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git .
+
+      - name: Descargar los 22 firmwares HW1 compilados
+        uses: actions/download-artifact@v4
+        with:
+          name: blueretro-hw1-firmwares
+          path: assets/firmware
+
+      - name: Verificar binarios incrustados
+        run: |
+          ls -lh assets/firmware/
+          COUNT=$(ls -1 assets/firmware/BlueRetro_hw1_*.bin | wc -l)
+          echo "Total firmwares HW1: $COUNT"
+          test "$COUNT" -eq 22
 
       - name: Configurar Java 21
         uses: actions/setup-java@v4
@@ -77,7 +147,7 @@ jobs:
           name: blueretro-android-apk
           path: release-assets
 
-      - name: Publicar APK en GitHub Release (repo principal)
+      - name: Publicar APK en GitHub Release (repo público principal)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -87,27 +157,4 @@ jobs:
             gh release upload "$TAG" "$APK_FILE" --repo "${{ github.repository }}" --clobber
           else
             gh release create "$TAG" "$APK_FILE" --repo "${{ github.repository }}" --title "$TAG" --generate-notes
-          fi
-
-      - name: Publicar APK en repositorio público de Releases (Blueretro_releases)
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          SRC_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PUBLIC_REPO: yinxo16/Blueretro_releases
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::warning::Falta configurar el secret RELEASES_TOKEN en ${{ github.repository }} para publicar automáticamente el APK en $PUBLIC_REPO."
-            exit 0
-          fi
-          TAG="${{ github.ref_name }}"
-          APK_FILE=$(ls release-assets/BlueRetro_Controller_v*.apk | head -n 1)
-          TITLE=$(GH_TOKEN="$SRC_TOKEN" gh release view "$TAG" --repo "${{ github.repository }}" --json name --jq '.name // empty' 2>/dev/null || true)
-          BODY=$(GH_TOKEN="$SRC_TOKEN" gh release view "$TAG" --repo "${{ github.repository }}" --json body --jq '.body // empty' 2>/dev/null || true)
-          [ -z "$TITLE" ] && TITLE="BlueRetro Controller $TAG"
-          [ -z "$BODY" ] && BODY="Nueva versión $TAG disponible para Android."
-          if gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
-            gh release edit "$TAG" --repo "$PUBLIC_REPO" --title "$TITLE" --notes "$BODY"
-            gh release upload "$TAG" "$APK_FILE" --repo "$PUBLIC_REPO" --clobber
-          else
-            gh release create "$TAG" "$APK_FILE" --repo "$PUBLIC_REPO" --title "$TITLE" --notes "$BODY"
           fi

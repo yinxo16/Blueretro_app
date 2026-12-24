@@ -51,3 +51,6 @@ app.*.map.json
 android/key.properties
 *.jks
 *.keystore
+
+# Compiled BlueRetro HW1 firmware binaries (built automatically in GitHub Actions)
+assets/firmware/*.bin

@@ -94,19 +94,23 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
     super.dispose();
   }
 
-  Future<void> _loadAssetSizes() async {
+  Future<void> _loadAssetSizes([BlueRetroFirmwareTarget? target]) async {
+    final activeTarget = target ?? _selectedTarget;
+    final paths = <String>[
+      for (final s in BlueRetroFirmwareBundle.commonSegments) s.assetPath,
+      activeTarget.assetPath,
+    ];
     final sizes = <String, int>{};
-    for (final path in BlueRetroFirmwareBundle.allAssetPaths) {
+    for (final path in paths) {
+      if (_assetSizes.containsKey(path)) continue;
       try {
         final bytes = await BlueRetroFirmwareBundle.loadAsset(path);
         sizes[path] = bytes.length;
       } catch (_) {}
     }
-    if (mounted) {
+    if (mounted && sizes.isNotEmpty) {
       setState(() {
-        _assetSizes
-          ..clear()
-          ..addAll(sizes);
+        _assetSizes.addAll(sizes);
       });
     }
   }
@@ -442,6 +446,8 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
         return Icons.view_in_ar_rounded;
       case BlueRetroFirmwareTarget.playstation:
         return Icons.sports_esports_rounded;
+      default:
+        return Icons.memory_rounded;
     }
   }
 
@@ -531,7 +537,7 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: BlueRetroFirmwareTarget.values.map((t) {
+              children: BlueRetroFirmwareTarget.featured.map((t) {
                 final selected = t == _selectedTarget;
                 return ChoiceChip(
                   avatar: Icon(
@@ -543,9 +549,48 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
                   selected: selected,
                   onSelected: disabled
                       ? null
-                      : (_) => setState(() => _selectedTarget = t),
+                      : (_) {
+                          setState(() => _selectedTarget = t);
+                          _loadAssetSizes(t);
+                        },
                 );
               }).toList(),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<BlueRetroFirmwareTarget>(
+              key: ValueKey(_selectedTarget),
+              initialValue: _selectedTarget,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText:
+                    'Todas las consolas HW1 (${BlueRetroFirmwareTarget.values.length} firmwares)',
+                prefixIcon: Icon(
+                  _targetIcon(_selectedTarget),
+                  color: const Color(0xFF82B1FF),
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                isDense: true,
+              ),
+              items: BlueRetroFirmwareTarget.values
+                  .map(
+                    (t) => DropdownMenuItem<BlueRetroFirmwareTarget>(
+                      value: t,
+                      child: Text(
+                        t.label,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: disabled
+                  ? null
+                  : (t) {
+                      if (t == null) return;
+                      setState(() => _selectedTarget = t);
+                      _loadAssetSizes(t);
+                    },
             ),
             const SizedBox(height: 12),
             Container(

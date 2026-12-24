@@ -32,7 +32,7 @@ class AppUpdateInfo {
 class AppUpdateService {
   AppUpdateService({
     this.repoOwner = 'yinxo16',
-    this.repoName = 'Blueretro_releases',
+    this.repoName = 'Blueretro_app',
   });
 
   final String repoOwner;
@@ -51,7 +51,7 @@ class AppUpdateService {
       final info = await PackageInfo.fromPlatform();
       return info.version;
     } catch (_) {
-      return '1.4.0';
+      return '1.5.0';
     }
   }
 

@@ -104,8 +104,8 @@ void main() {
         );
         expect(segs.last.assetPath, target.assetPath);
       }
-      expect(BlueRetroFirmwareTarget.values.length, 4);
-      expect(BlueRetroFirmwareBundle.allAssetPaths.length, 7);
+      expect(BlueRetroFirmwareTarget.values.length, 22);
+      expect(BlueRetroFirmwareBundle.allAssetPaths.length, 25);
     });
   });
 }

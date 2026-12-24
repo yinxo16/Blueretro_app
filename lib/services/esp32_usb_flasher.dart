@@ -19,10 +19,11 @@ class Esp32FlashSegment {
   String get offsetHex => '0x${offset.toRadixString(16)}';
 }
 
-/// Variantes de firmware BlueRetro HW1 embebidas en la app.
+/// Variantes de firmware BlueRetro HW1 embebidas en la app (las 22 consolas HW1).
 ///
 /// Todas incluyen el protocolo de control de puertos BLE (`...9a0d`), modo
-/// Hi-Z por software y persistencia en NVS.
+/// Hi-Z por software, corrección de zona muerta Xbox, corrección de 4 mandos
+/// BLE simultáneos y persistencia en NVS.
 enum BlueRetroFirmwareTarget {
   universal(
     label: 'Universal (Todas las consolas)',
@@ -30,6 +31,7 @@ enum BlueRetroFirmwareTarget {
     subtitle: 'Autodetección HW1 (N64, GameCube, PS1, PS2 y más)',
     fileName: 'BlueRetro_hw1_universal.bin',
     assetPath: 'assets/firmware/BlueRetro_hw1_universal.bin',
+    isFeatured: true,
   ),
   n64(
     label: 'Nintendo 64 (N64)',
@@ -37,6 +39,7 @@ enum BlueRetroFirmwareTarget {
     subtitle: 'Firmware dedicado HW1 para Nintendo 64',
     fileName: 'BlueRetro_hw1_n64.bin',
     assetPath: 'assets/firmware/BlueRetro_hw1_n64.bin',
+    isFeatured: true,
   ),
   gamecube(
     label: 'GameCube (GC)',
@@ -44,6 +47,7 @@ enum BlueRetroFirmwareTarget {
     subtitle: 'Firmware dedicado HW1 para Nintendo GameCube',
     fileName: 'BlueRetro_hw1_gamecube.bin',
     assetPath: 'assets/firmware/BlueRetro_hw1_gamecube.bin',
+    isFeatured: true,
   ),
   playstation(
     label: 'PlayStation 1 / PlayStation 2',
@@ -51,6 +55,133 @@ enum BlueRetroFirmwareTarget {
     subtitle: 'Firmware dedicado HW1 para PS1 y PS2',
     fileName: 'BlueRetro_hw1_playstation.bin',
     assetPath: 'assets/firmware/BlueRetro_hw1_playstation.bin',
+    isFeatured: true,
+  ),
+  nes(
+    label: 'NES / Famicom',
+    shortLabel: 'NES',
+    subtitle: 'Firmware dedicado HW1 para Nintendo Entertainment System',
+    fileName: 'BlueRetro_hw1_nes.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_nes.bin',
+  ),
+  snes(
+    label: 'Super Nintendo (SNES)',
+    shortLabel: 'SNES',
+    subtitle: 'Firmware dedicado HW1 para SNES / Super Famicom',
+    fileName: 'BlueRetro_hw1_snes.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_snes.bin',
+  ),
+  genesis(
+    label: 'Sega Genesis / Mega Drive',
+    shortLabel: 'Genesis / MD',
+    subtitle: 'Firmware dedicado HW1 para Sega Mega Drive / Genesis',
+    fileName: 'BlueRetro_hw1_genesis.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_genesis.bin',
+  ),
+  saturn(
+    label: 'Sega Saturn',
+    shortLabel: 'Saturn',
+    subtitle: 'Firmware dedicado HW1 para Sega Saturn',
+    fileName: 'BlueRetro_hw1_saturn.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_saturn.bin',
+  ),
+  dreamcast(
+    label: 'Sega Dreamcast',
+    shortLabel: 'Dreamcast',
+    subtitle: 'Firmware dedicado HW1 para Sega Dreamcast (Maple)',
+    fileName: 'BlueRetro_hw1_dreamcast.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_dreamcast.bin',
+  ),
+  pcEngine(
+    label: 'PC Engine / TurboGrafx-16',
+    shortLabel: 'PC Engine',
+    subtitle: 'Firmware dedicado HW1 para PC Engine / TG-16',
+    fileName: 'BlueRetro_hw1_pc_engine.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_pc_engine.bin',
+  ),
+  real3do(
+    label: '3DO Interactive Multiplayer',
+    shortLabel: '3DO',
+    subtitle: 'Firmware dedicado HW1 para 3DO',
+    fileName: 'BlueRetro_hw1_3do.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_3do.bin',
+  ),
+  jaguar(
+    label: 'Atari Jaguar',
+    shortLabel: 'Jaguar',
+    subtitle: 'Firmware dedicado HW1 para Atari Jaguar',
+    fileName: 'BlueRetro_hw1_jaguar.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_jaguar.bin',
+  ),
+  cdi(
+    label: 'Philips CD-i',
+    shortLabel: 'CD-i',
+    subtitle: 'Firmware dedicado HW1 para Philips CD-i',
+    fileName: 'BlueRetro_hw1_cdi.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_cdi.bin',
+  ),
+  pcfx(
+    label: 'NEC PC-FX',
+    shortLabel: 'PC-FX',
+    subtitle: 'Firmware dedicado HW1 para NEC PC-FX',
+    fileName: 'BlueRetro_hw1_pcfx.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_pcfx.bin',
+  ),
+  virtualboy(
+    label: 'Nintendo Virtual Boy',
+    shortLabel: 'Virtual Boy',
+    subtitle: 'Firmware dedicado HW1 para Virtual Boy',
+    fileName: 'BlueRetro_hw1_virtualboy.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_virtualboy.bin',
+  ),
+  wiiExtension(
+    label: 'Wii Extension (NES/SNES Classic)',
+    shortLabel: 'Wii Ext',
+    subtitle: 'Firmware dedicado HW1 para puertos Wii Extension / Classic Mini',
+    fileName: 'BlueRetro_hw1_wii_extension.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_wii_extension.bin',
+  ),
+  gbahd(
+    label: 'GBA Consolizer / GBAHD',
+    shortLabel: 'GBAHD',
+    subtitle: 'Firmware dedicado HW1 para Game Boy Advance HD',
+    fileName: 'BlueRetro_hw1_gbahd.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_gbahd.bin',
+  ),
+  jvsArcade(
+    label: 'JVS Arcade',
+    shortLabel: 'JVS Arcade',
+    subtitle: 'Firmware dedicado HW1 para cabinas Arcade JVS',
+    fileName: 'BlueRetro_hw1_jvs_arcade.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_jvs_arcade.bin',
+  ),
+  parallel1p(
+    label: 'Parallel 1P (5V Push-Pull)',
+    shortLabel: 'Parallel 1P',
+    subtitle: 'Atari, Master System, Neo Geo, C64, Amiga (1 jugador)',
+    fileName: 'BlueRetro_hw1_parallel_1p.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_parallel_1p.bin',
+  ),
+  parallel1p3v3(
+    label: 'Parallel 1P (3.3V Open-Drain)',
+    shortLabel: 'Parallel 1P 3.3V',
+    subtitle: 'Consolas paralelas 3.3V (1 jugador)',
+    fileName: 'BlueRetro_hw1_parallel_1p_3v3.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_parallel_1p_3v3.bin',
+  ),
+  parallel2p(
+    label: 'Parallel 2P (5V Push-Pull)',
+    shortLabel: 'Parallel 2P',
+    subtitle: 'Atari, Master System, Neo Geo, C64, Amiga (2 jugadores)',
+    fileName: 'BlueRetro_hw1_parallel_2p.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_parallel_2p.bin',
+  ),
+  parallel2p3v3(
+    label: 'Parallel 2P (3.3V Open-Drain)',
+    shortLabel: 'Parallel 2P 3.3V',
+    subtitle: 'Consolas paralelas 3.3V (2 jugadores)',
+    fileName: 'BlueRetro_hw1_parallel_2p_3v3.bin',
+    assetPath: 'assets/firmware/BlueRetro_hw1_parallel_2p_3v3.bin',
   );
 
   const BlueRetroFirmwareTarget({
@@ -59,6 +190,7 @@ enum BlueRetroFirmwareTarget {
     required this.subtitle,
     required this.fileName,
     required this.assetPath,
+    this.isFeatured = false,
   });
 
   final String label;
@@ -66,6 +198,10 @@ enum BlueRetroFirmwareTarget {
   final String subtitle;
   final String fileName;
   final String assetPath;
+  final bool isFeatured;
+
+  static List<BlueRetroFirmwareTarget> get featured =>
+      values.where((t) => t.isFeatured).toList(growable: false);
 }
 
 /// Conjunto completo de archivos BlueRetro HW1 embebidos en el APK
