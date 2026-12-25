@@ -1,6 +1,6 @@
 **Español** | [English](README.en.md)
 
-# BlueRetro Control (App Android + Firmware HW1 Modificado)
+# HiZBlue (App Android + Firmware BlueRetro HW1 Modificado)
 
 Aplicación en **Flutter (Android)** para controlar, editar y flashear adaptadores **BlueRetro HW1 (ESP32)** directamente desde el teléfono, sin necesidad de PC.
 
@@ -10,7 +10,7 @@ Aplicación en **Flutter (Android)** para controlar, editar y flashear adaptador
 
 ## Consolas Compatibles
 
-Esta app está diseñada para adaptadores **BlueRetro HW1 (ESP32 estándar de 4 MB)**. Incluye los **22 firmwares HW1 completos** precompilados y listos para flashear desde la app (todos con soporte para 4 mandos BLE simultáneos, zona muerta Xbox corregida, control de puertos BLE y persistencia NVS):
+Esta app está diseñada para adaptadores **BlueRetro HW1 (ESP32 estándar de 4 MB)**. Al iniciar, **HiZBlue** descarga automáticamente los **22 firmwares HW1 precompilados** en la carpeta `data` de la app (solo si no los tiene descargados, y los reemplaza automáticamente si hay una nueva versión en `firmwares/hw1/manifest.json`):
 
 | Firmware embebido | Consolas soportadas | Modo Hi-Z (cable original sin desconectar ESP32) | Funciones especiales |
 | :--- | :--- | :---: | :--- |
@@ -28,7 +28,7 @@ Xbox One / Series X|S (BLE — **hasta 4 mandos Xbox BLE simultáneos sin descon
 ## Instrucciones de Uso
 
 ### 1. Flashear el ESP32 desde la app (primera vez o cambio de consola)
-1. Abre **BlueRetro Control** y toca el ícono de **chip (`Flashear ESP32`)** en la barra superior.
+1. Abre **HiZBlue** y toca el ícono de **chip (`Flashear ESP32`)** en la barra superior.
 2. Elige cualquiera de los **22 firmwares HW1** disponibles (acceso rápido para **Universal**, **N64**, **GameCube**, **PS1 / PS2** y selector desplegable para las 18 consolas restantes).
 3. **Si tu ESP32 es nuevo o está vacío (pestaña `USB (OTG)`):**
    - Conecta el ESP32 al teléfono usando un **cable/adaptador USB OTG de datos** (chips CH340, CP2102 o FTDI) y acepta el permiso USB.
@@ -61,7 +61,7 @@ Toca el ícono de ajustes (**`Editar Controles`**) en la barra superior o dentro
 - Pulsa **`Guardar en ESP32`** para persistir los cambios en la memoria del adaptador.
 
 ### 4. Actualizaciones de la App
-- La app busca nuevas versiones automáticamente en GitHub Releases de este repositorio público (`yinxo16/Blueretro_app`).
+- La app busca nuevas versiones automáticamente en GitHub Releases de este repositorio público (`yinxo16/HiZBlue`).
 - Las actualizaciones son **opcionales** por defecto (solo son obligatorias si la versión indica explícitamente `"obligatorio actualizar"`).
 
 ---

@@ -1,6 +1,6 @@
 [Español](README.md) | **English**
 
-# BlueRetro Control (Android App + Modified HW1 Firmware)
+# HiZBlue (Android App + Modified BlueRetro HW1 Firmware)
 
 A **Flutter (Android)** app to control, edit, and flash **BlueRetro HW1 (ESP32)** adapters directly from your phone — no PC required.
 
@@ -10,7 +10,7 @@ A **Flutter (Android)** app to control, edit, and flash **BlueRetro HW1 (ESP32)*
 
 ## Compatible Consoles
 
-This app is designed for **BlueRetro HW1 (standard 4 MB ESP32)** adapters. It bundles all **22 precompiled HW1 firmwares** ready to flash directly from the app — all including the 4 simultaneous BLE controllers fix, Xbox deadzone fix, per-port BLE control (`...9a0d`), and NVS persistence:
+This app is designed for **BlueRetro HW1 (standard 4 MB ESP32)** adapters. On startup, **HiZBlue** automatically downloads all **22 precompiled HW1 firmwares** into the app's local `data` folder (only if not already downloaded, and automatically wipes & re-downloads when a firmware update is published in `firmwares/hw1/manifest.json`):
 
 | Embedded Firmware | Supported Consoles | Hi-Z Mode (plug original wired controller without unplugging ESP32) | Special Features |
 | :--- | :--- | :---: | :--- |
@@ -28,8 +28,8 @@ Xbox One / Series X|S (BLE — **up to 4 Xbox BLE controllers simultaneously wit
 ## Usage Instructions
 
 ### 1. Flashing the ESP32 from the App (first-time setup or switching consoles)
-1. Download and install the latest APK from [GitHub Releases](https://github.com/yinxo16/Blueretro_app/releases).
-2. Open **BlueRetro Control** and tap the **chip icon (`Flashear ESP32`)** in the top bar.
+1. Download and install the latest APK from [GitHub Releases](https://github.com/yinxo16/HiZBlue/releases).
+2. Open **HiZBlue** and tap the **chip icon (`Flash ESP32`)** in the top bar.
 3. Choose any of the **22 HW1 firmwares** available (quick chips for **Universal**, **N64**, **GameCube**, and **PS1 / PS2**, plus a dropdown menu for all 22 consoles).
 4. **If your ESP32 is brand new or blank (`USB (OTG)` tab):**
    - Connect the ESP32 to your phone using a **USB OTG data cable/adapter** (CH340, CP2102, or FTDI chips) and grant USB permission.
@@ -62,7 +62,7 @@ Tap the settings icon (**`Editar Controles`**) in the top bar or inside any port
 - Tap **`Guardar en ESP32`** to persist changes to the adapter.
 
 ### 4. App Updates
-- The app automatically checks for updates via GitHub Releases on this public repository (`yinxo16/Blueretro_app`).
+- The app automatically checks for updates via GitHub Releases on this public repository (`yinxo16/HiZBlue`).
 - Updates are **optional** by default (they are only marked mandatory if a release explicitly includes `"obligatorio actualizar"`).
 
 ---
@@ -83,7 +83,7 @@ flutter test test/blueretro_protocol_test.dart test/blueretro_config_test.dart t
 flutter build apk --release --target-platform android-arm64
 ```
 
-*(In GitHub Actions, `.github/workflows/build.yml` automatically compiles all 22 modified BlueRetro HW1 firmwares from `firmware/blueretro_hw1.patch` + `firmware/port_ctrl.{c,h}` and bundles them into `assets/firmware/` before building the release APK.)*
+*(All 22 precompiled modified BlueRetro HW1 binaries live in `firmwares/hw1/` along with `manifest.json`, and are downloaded automatically into the app's `data` directory on first launch.)*
 
 ---
 

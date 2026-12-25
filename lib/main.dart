@@ -4,14 +4,15 @@ import 'package:provider/provider.dart';
 import 'providers/blueretro_provider.dart';
 import 'providers/locale_provider.dart';
 import 'screens/home_screen.dart';
+import 'services/firmware_download_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const BlueRetroApp());
+  runApp(const HiZBlueApp());
 }
 
-class BlueRetroApp extends StatelessWidget {
-  const BlueRetroApp({super.key});
+class HiZBlueApp extends StatelessWidget {
+  const HiZBlueApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -26,6 +27,9 @@ class BlueRetroApp extends StatelessWidget {
         ChangeNotifierProvider<LocaleProvider>(
           create: (_) => LocaleProvider(),
         ),
+        ChangeNotifierProvider<FirmwareDownloadService>(
+          create: (_) => FirmwareDownloadService()..syncFirmwares(),
+        ),
         ChangeNotifierProvider<BlueRetroProvider>(
           create: (_) => BlueRetroProvider(),
         ),
@@ -33,7 +37,7 @@ class BlueRetroApp extends StatelessWidget {
       child: Consumer<LocaleProvider>(
         builder: (context, localeProvider, _) {
           return MaterialApp(
-            title: 'BlueRetro Control',
+            title: 'HiZBlue',
             debugShowCheckedModeBanner: false,
             themeMode: ThemeMode.dark,
             theme: ThemeData(

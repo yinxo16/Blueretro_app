@@ -5,7 +5,7 @@ import 'package:blueretro_controller/main.dart';
 void main() {
   testWidgets('BlueRetroApp renders main port control screen',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const BlueRetroApp());
+    await tester.pumpWidget(const HiZBlueApp());
     await tester.pump();
 
     expect(find.text('BlueRetro Control'), findsOneWidget);

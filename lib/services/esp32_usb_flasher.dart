@@ -8,11 +8,13 @@ import 'package:usb_serial/usb_serial.dart';
 class Esp32FlashSegment {
   const Esp32FlashSegment({
     required this.name,
+    required this.fileName,
     required this.assetPath,
     required this.offset,
   });
 
   final String name;
+  final String fileName;
   final String assetPath;
   final int offset;
 
@@ -215,16 +217,19 @@ class BlueRetroFirmwareBundle {
   static const List<Esp32FlashSegment> commonSegments = [
     Esp32FlashSegment(
       name: 'Bootloader',
+      fileName: 'bootloader.bin',
       assetPath: 'assets/firmware/bootloader.bin',
       offset: 0x1000,
     ),
     Esp32FlashSegment(
       name: 'Tabla de particiones',
+      fileName: 'partition-table.bin',
       assetPath: 'assets/firmware/partition-table.bin',
       offset: 0x8000,
     ),
     Esp32FlashSegment(
       name: 'OTA Data inicial',
+      fileName: 'ota_data_initial.bin',
       assetPath: 'assets/firmware/ota_data_initial.bin',
       offset: 0xD000,
     ),
@@ -237,6 +242,7 @@ class BlueRetroFirmwareBundle {
       ...commonSegments,
       Esp32FlashSegment(
         name: 'BlueRetro HW1 · ${target.shortLabel}',
+        fileName: target.fileName,
         assetPath: target.assetPath,
         offset: 0x10000,
       ),
@@ -249,6 +255,11 @@ class BlueRetroFirmwareBundle {
   static List<String> get allAssetPaths => [
         for (final s in commonSegments) s.assetPath,
         for (final t in BlueRetroFirmwareTarget.values) t.assetPath,
+      ];
+
+  static List<String> get allFileNames => [
+        for (final s in commonSegments) s.fileName,
+        for (final t in BlueRetroFirmwareTarget.values) t.fileName,
       ];
 
   static Future<Uint8List> loadAsset(String path) async {
@@ -471,6 +482,7 @@ class Esp32UsbFlasher {
     required UsbDevice device,
     BlueRetroFirmwareTarget target = BlueRetroFirmwareTarget.universal,
     int flashBaudRate = 460800,
+    Future<Uint8List> Function(String fileName)? fileLoader,
     required void Function(double progress, String status) onProgress,
     required void Function(String line) onLog,
     bool Function()? isCancelled,
@@ -518,12 +530,14 @@ class Esp32UsbFlasher {
         }
       }
 
-      // Cargar los 4 binarios embebidos para la consola seleccionada.
+      // Cargar los 4 binarios desde la carpeta data local (o assets como respaldo).
       final segments = BlueRetroFirmwareBundle.fullFlashSegmentsFor(target);
       final loaded = <(Esp32FlashSegment, Uint8List)>[];
       var totalBlocks = 0;
       for (final seg in segments) {
-        final bytes = await BlueRetroFirmwareBundle.loadAsset(seg.assetPath);
+        final bytes = fileLoader != null
+            ? await fileLoader(seg.fileName)
+            : await BlueRetroFirmwareBundle.loadAsset(seg.assetPath);
         loaded.add((seg, bytes));
         totalBlocks += (bytes.length + Esp32RomProtocol.flashWriteSize - 1) ~/
             Esp32RomProtocol.flashWriteSize;

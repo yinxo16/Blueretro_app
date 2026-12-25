@@ -8,6 +8,7 @@ import 'package:usb_serial/usb_serial.dart';
 import '../l10n/app_strings.dart';
 import '../providers/blueretro_provider.dart';
 import '../services/esp32_usb_flasher.dart';
+import '../services/firmware_download_service.dart';
 import 'scanner_sheet.dart';
 
 /// Pantalla dedicada para flashear y formatear el ESP32 desde el teléfono:
@@ -96,16 +97,15 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
 
   Future<void> _loadAssetSizes([BlueRetroFirmwareTarget? target]) async {
     final activeTarget = target ?? _selectedTarget;
-    final paths = <String>[
-      for (final s in BlueRetroFirmwareBundle.commonSegments) s.assetPath,
-      activeTarget.assetPath,
-    ];
+    final fwService = context.read<FirmwareDownloadService>();
+    final segments = BlueRetroFirmwareBundle.fullFlashSegmentsFor(activeTarget);
     final sizes = <String, int>{};
-    for (final path in paths) {
-      if (_assetSizes.containsKey(path)) continue;
+    for (final seg in segments) {
       try {
-        final bytes = await BlueRetroFirmwareBundle.loadAsset(path);
-        sizes[path] = bytes.length;
+        final size = await fwService.getLocalFileSize(seg.fileName);
+        if (size != null) {
+          sizes[seg.assetPath] = size;
+        }
       } catch (_) {}
     }
     if (mounted && sizes.isNotEmpty) {
@@ -178,10 +178,12 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
     });
 
     try {
+      final fwService = context.read<FirmwareDownloadService>();
       await _usbFlasher.flashBlueRetro(
         device: device,
         target: target,
         flashBaudRate: _baudRate,
+        fileLoader: fwService.loadFirmwareBytes,
         onProgress: (progress, status) {
           if (!mounted) return;
           setState(() {
@@ -316,7 +318,8 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
     });
 
     try {
-      final bytes = await BlueRetroFirmwareBundle.loadAsset(target.assetPath);
+      final fwService = context.read<FirmwareDownloadService>();
+      final bytes = await fwService.loadFirmwareBytes(target.fileName);
 
       await provider.flashFirmwareBleOta(
         firmwareBytes: bytes,
@@ -498,6 +501,7 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
   }) {
     final target = _selectedTarget;
     final binSize = _assetSizes[target.assetPath];
+    final fwService = context.watch<FirmwareDownloadService>();
 
     return Card(
       child: Padding(
@@ -518,8 +522,52 @@ class _FlashEsp32ScreenState extends State<FlashEsp32Screen>
                     ),
                   ),
                 ),
+                IconButton(
+                  tooltip: s.fwSyncCheckTooltip,
+                  onPressed: (disabled || fwService.isSyncing)
+                      ? null
+                      : () async {
+                          await fwService.syncFirmwares(force: true);
+                          if (mounted) _loadAssetSizes(_selectedTarget);
+                        },
+                  icon: fwService.isSyncing
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.cloud_download_outlined, size: 20),
+                ),
               ],
             ),
+            if (fwService.isSyncing) ...[
+              const SizedBox(height: 6),
+              Text(
+                fwService.isUpdatingFirmwares
+                    ? s.fwSyncUpdating(
+                        fwService.downloadedCount,
+                        fwService.totalCount,
+                      )
+                    : s.fwSyncDownloading(
+                        fwService.downloadedCount,
+                        fwService.totalCount,
+                      ),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFF82B1FF),
+                ),
+              ),
+              const SizedBox(height: 4),
+              LinearProgressIndicator(value: fwService.progress, minHeight: 4),
+            ] else if (fwService.isReady) ...[
+              Text(
+                s.fwSyncReady(fwService.totalCount, fwService.localVersion),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: Colors.greenAccent.withValues(alpha: 0.85),
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,

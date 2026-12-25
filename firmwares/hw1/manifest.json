@@ -1,0 +1,106 @@
+{
+  "version": "1.5.1",
+  "base_path": "firmwares/hw1",
+  "files": {
+    "BlueRetro_hw1_3do.bin": {
+      "size": 608416,
+      "sha256": "71a135b3e14ec9d9ec7e154ab8d0b7ef646cdd813170f15259cfc597ad4894cd"
+    },
+    "BlueRetro_hw1_cdi.bin": {
+      "size": 611104,
+      "sha256": "1bd83b2558ebac82acbedebd7e8211f919a532cfb5aa484bc128115a5e90c85c"
+    },
+    "BlueRetro_hw1_dreamcast.bin": {
+      "size": 608448,
+      "sha256": "ff0578fa2cca7a438f8fc792a0701546feeea20263cf09d28f8ade188f5e52ee"
+    },
+    "BlueRetro_hw1_gamecube.bin": {
+      "size": 608416,
+      "sha256": "b4ba76a65fb1db2dfb39f315eb237a47b313e9c7bbb8b836033d35a2910c72ff"
+    },
+    "BlueRetro_hw1_gbahd.bin": {
+      "size": 627760,
+      "sha256": "0021498b6fc9636c8184956f60f39fe347a3f83e4a7e1f8e3238bfb924183f18"
+    },
+    "BlueRetro_hw1_genesis.bin": {
+      "size": 608416,
+      "sha256": "32d516a5437f0935ae8a34818bcedcc590dab8f21314a639521af984a98cfccb"
+    },
+    "BlueRetro_hw1_jaguar.bin": {
+      "size": 610128,
+      "sha256": "c3bcb94bc62dd5626d4a26d9f15b9a46e95e3cff1b355a3612736ead5fed892a"
+    },
+    "BlueRetro_hw1_jvs_arcade.bin": {
+      "size": 610832,
+      "sha256": "225b525f96ed24491303e31564f0fc2eac3926803dcbe330baa31987a9bd86ad"
+    },
+    "BlueRetro_hw1_n64.bin": {
+      "size": 608416,
+      "sha256": "bedd0984603bce43c20c6a0f29c9224dd9d7df9b40c32c2db1f559ae324452c4"
+    },
+    "BlueRetro_hw1_nes.bin": {
+      "size": 608416,
+      "sha256": "3e4eee1cea1b3bc5e890de3b99e38bf3338491b280d1f348f1413117ddcc5eb5"
+    },
+    "BlueRetro_hw1_parallel_1p.bin": {
+      "size": 608416,
+      "sha256": "59ea6176b281551489de7e0612ab2b34b8e2692d382c6295d003a612be3298c0"
+    },
+    "BlueRetro_hw1_parallel_1p_3v3.bin": {
+      "size": 608416,
+      "sha256": "c1c6e9fb47290dcc2a2b7e37027fea499ba950ac760b108c3ae6bff597328be8"
+    },
+    "BlueRetro_hw1_parallel_2p.bin": {
+      "size": 608416,
+      "sha256": "ebbb5991b0d5c7c9fa8f27f7c05d44db6993d075551462ba46392760e3bdbfbd"
+    },
+    "BlueRetro_hw1_parallel_2p_3v3.bin": {
+      "size": 608416,
+      "sha256": "8cb118c6d4885b576592b02f3d5a7d793f7b5e20307fed0e470faf3fa1d01d03"
+    },
+    "BlueRetro_hw1_pc_engine.bin": {
+      "size": 608416,
+      "sha256": "ce324eef2faf2572ceb38a2a8f47cd8554dc365576060655fc06ac41f1df4023"
+    },
+    "BlueRetro_hw1_pcfx.bin": {
+      "size": 608416,
+      "sha256": "a2d233658d856a4f5d55f2305546a3b4a84fdb02d18d53957df439fc7ecbc193"
+    },
+    "BlueRetro_hw1_playstation.bin": {
+      "size": 608416,
+      "sha256": "0aea557021c8467f05afa7fb9b3962478e0d505db1da5f7fabf96d7564c3e072"
+    },
+    "BlueRetro_hw1_saturn.bin": {
+      "size": 608416,
+      "sha256": "4be99afe1dbcc85956877cd0084f7b1585b6f12227cfb8f81bfd55a250d5fc8c"
+    },
+    "BlueRetro_hw1_snes.bin": {
+      "size": 608416,
+      "sha256": "27270337b1bd382627e7565fcf575f4d6246b4ed7efb394d761ab6e666efc303"
+    },
+    "BlueRetro_hw1_universal.bin": {
+      "size": 615472,
+      "sha256": "9215e9f65e2474b20a301adef39c0aab1156cc118fc2677ab1d54a07986f259b"
+    },
+    "BlueRetro_hw1_virtualboy.bin": {
+      "size": 608416,
+      "sha256": "18e98a445425426dd7c8eb19735c37b501abd3356136f55b40b94145087a152f"
+    },
+    "BlueRetro_hw1_wii_extension.bin": {
+      "size": 615088,
+      "sha256": "71de18d51a5e286036f17bc3a17e330c9754f71f32b7bdf1274a60f22ca430f6"
+    },
+    "bootloader.bin": {
+      "size": 23648,
+      "sha256": "22365e281ffcf1d507c3b9c30331d76eda1bfd2292ed896a098b3722e30b7672"
+    },
+    "ota_data_initial.bin": {
+      "size": 8192,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    "partition-table.bin": {
+      "size": 3072,
+      "sha256": "49265ec0998331dbe5f180e443fd71b24725b34d25c683648bc3787e7fa079b0"
+    }
+  }
+}

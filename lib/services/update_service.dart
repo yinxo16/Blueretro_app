@@ -34,7 +34,7 @@ class AppUpdateInfo {
 class AppUpdateService {
   AppUpdateService({
     this.repoOwner = 'yinxo16',
-    this.repoName = 'Blueretro_app',
+    this.repoName = 'HiZBlue',
   });
 
   final String repoOwner;
@@ -53,7 +53,7 @@ class AppUpdateService {
       final info = await PackageInfo.fromPlatform();
       return info.version;
     } catch (_) {
-      return '1.5.1';
+      return '1.6.0';
     }
   }
 
@@ -67,7 +67,7 @@ class AppUpdateService {
 
     try {
       final req = await client.getUrl(_latestReleaseUri);
-      req.headers.set(HttpHeaders.userAgentHeader, 'BlueRetro-Controller-App');
+      req.headers.set(HttpHeaders.userAgentHeader, 'HiZBlue-App');
       req.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
       req.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
 

@@ -58,7 +58,7 @@ class AppStrings {
   // ---------------------------------------------------------------------------
   // General / Comunes
   // ---------------------------------------------------------------------------
-  String get appTitle => 'BlueRetro Control';
+  String get appTitle => 'HiZBlue';
   String get cancel => _t('Cancelar', 'Cancel');
   String get close => _t('Cerrar', 'Close');
   String get apply => _t('Aplicar', 'Apply');
@@ -110,12 +110,34 @@ class AppStrings {
       _t('Escanear adaptadores', 'Scan for adapters');
   String get menuEditControllers => _t('Editar controles', 'Edit controllers');
   String get menuFlashEsp32 => _t('Flashear ESP32', 'Flash ESP32');
+  String get menuFavoriteProfiles =>
+      _t('Perfiles favoritos', 'Saved profiles');
+  String get menuSyncPorts =>
+      _t('Sincronizar estado P1–P4', 'Sync P1–P4 status');
   String get menuCheckUpdates =>
       _t('Buscar actualizaciones', 'Check for updates');
   String get menuLanguage => _t('Idioma (ES / EN)', 'Language (EN / ES)');
   String get menuAdapterInfo =>
       _t('Info del adaptador y reconexión', 'Adapter info & auto-reconnect');
   String get menuRestartEsp32 => _t('Reiniciar ESP32', 'Restart ESP32');
+
+  // Firmware Sync (data folder)
+  String fwSyncDownloading(int done, int total) => _t(
+        'Descargando firmwares HW1 ($done/$total)...',
+        'Downloading HW1 firmwares ($done/$total)...',
+      );
+  String fwSyncUpdating(int done, int total) => _t(
+        'Actualizando firmwares HW1 ($done/$total)...',
+        'Updating HW1 firmwares ($done/$total)...',
+      );
+  String fwSyncReady(int total, String? version) => _t(
+        '$total archivos de firmware listos en el dispositivo${version != null ? " (v$version)" : ""}',
+        '$total firmware files cached locally${version != null ? " (v$version)" : ""}',
+      );
+  String get fwSyncCheckTooltip =>
+      _t('Comprobar actualizaciones de firmwares', 'Check for firmware updates');
+  String get fwSyncRetry => _t('Reintentar descarga', 'Retry download');
+  String get fwNotDownloadedYet => _t('Pendiente', 'Pending');
 
   String get sectionPortControl =>
       _t('CONTROL DE PUERTOS (P1–P4)', 'PORT CONTROL (P1–P4)');

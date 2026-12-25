@@ -3,10 +3,10 @@ import 'package:blueretro_controller/services/update_service.dart';
 
 void main() {
   group('AppUpdateService defaults', () {
-    test('uses public Blueretro_app repository by default', () {
+    test('uses public HiZBlue repository by default', () {
       final service = AppUpdateService();
       expect(service.repoOwner, 'yinxo16');
-      expect(service.repoName, 'Blueretro_app');
+      expect(service.repoName, 'HiZBlue');
     });
   });
 

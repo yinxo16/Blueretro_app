@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../l10n/app_strings.dart';
 import '../providers/blueretro_provider.dart';
 import '../providers/locale_provider.dart';
+import '../services/firmware_download_service.dart';
 import '../services/update_service.dart';
 import '../widgets/connection_banner.dart';
 import '../widgets/port_card.dart';
@@ -25,7 +26,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final AppUpdateService _updateService = AppUpdateService();
-  String _appVersion = '1.5.1';
+  String _appVersion = '1.6.0';
   bool _checkingUpdates = false;
 
   @override
@@ -258,6 +259,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     context.watch<LocaleProvider>();
+    final fwService = context.watch<FirmwareDownloadService>();
     final s = AppStrings.of(context);
     return Consumer<BlueRetroProvider>(
       builder: (context, provider, _) {
@@ -284,17 +286,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 icon: const Icon(Icons.memory_rounded),
                 onPressed: () => _openFlashScreen(context),
               ),
-              IconButton(
-                tooltip: s.tooltipFavoriteProfiles,
-                icon: const Icon(Icons.bookmarks_outlined),
-                onPressed: () => _openProfiles(context),
-              ),
-              if (provider.supportsPortControl)
-                IconButton(
-                  tooltip: s.tooltipSyncPorts,
-                  icon: const Icon(Icons.sync_rounded),
-                  onPressed: provider.refreshAllPorts,
-                ),
               PopupMenuButton<String>(
                 onSelected: (value) {
                   if (value == 'scan') {
@@ -303,6 +294,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     _openControllerEditor(context);
                   } else if (value == 'flash') {
                     _openFlashScreen(context);
+                  } else if (value == 'profiles') {
+                    _openProfiles(context);
+                  } else if (value == 'sync') {
+                    provider.refreshAllPorts();
                   } else if (value == 'language') {
                     _showLanguageDialog(context);
                   } else if (value == 'update') {
@@ -336,6 +331,23 @@ class _HomeScreenState extends State<HomeScreen> {
                       dense: true,
                       leading: const Icon(Icons.memory_rounded),
                       title: Text(s.menuFlashEsp32),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'profiles',
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.bookmarks_outlined),
+                      title: Text(s.menuFavoriteProfiles),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'sync',
+                    enabled: provider.supportsPortControl,
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.sync_rounded),
+                      title: Text(s.menuSyncPorts),
                     ),
                   ),
                   PopupMenuItem(
@@ -381,6 +393,61 @@ class _HomeScreenState extends State<HomeScreen> {
                 ConnectionBanner(
                   onOpenScanner: () => _openScanner(context),
                 ),
+                if (fwService.isSyncing)
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF448AFF).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: const Color(0xFF448AFF).withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                fwService.isUpdatingFirmwares
+                                    ? s.fwSyncUpdating(
+                                        fwService.downloadedCount,
+                                        fwService.totalCount,
+                                      )
+                                    : s.fwSyncDownloading(
+                                        fwService.downloadedCount,
+                                        fwService.totalCount,
+                                      ),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: fwService.progress,
+                            minHeight: 4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (provider.supportsBleOta && !provider.supportsPortControl)
                   Container(
                     margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),

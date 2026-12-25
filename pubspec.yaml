@@ -3,7 +3,7 @@ description: >-
   Aplicación multiplataforma (Android e iOS) en Flutter para controlar puertos
   Bluetooth/Cable (Hi-Z) y perfiles de mapeo en adaptadores BlueRetro modificados.
 publish_to: 'none'
-version: 1.5.1+10
+version: 1.6.0+11
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -28,5 +28,3 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  assets:
-    - assets/firmware/
