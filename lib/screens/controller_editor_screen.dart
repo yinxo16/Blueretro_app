@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/blueretro_config.dart';
 import '../providers/blueretro_provider.dart';
 import 'scanner_sheet.dart';
@@ -85,7 +86,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'No se pudo leer la configuración de P${_portIndex + 1}: $e';
+        _error = AppStrings.of(context).editorLoadError(_portIndex, e);
       });
     } finally {
       if (mounted) {
@@ -114,15 +115,13 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
       setState(() => _dirty = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            '¡Configuración de Puerto ${_portIndex + 1} guardada en el ESP32!',
-          ),
+          content: Text(AppStrings.of(context).editorSavedSnack(_portIndex)),
         ),
       );
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Error al guardar en el ESP32: $e';
+        _error = AppStrings.of(context).editorSaveError(e);
       });
     } finally {
       if (mounted) {
@@ -134,22 +133,20 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
   Future<void> _switchPort(int nextPort) async {
     if (nextPort == _portIndex || _loading || _saving) return;
     if (_dirty) {
+      final s = AppStrings.of(context);
       final discard = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Cambios sin guardar'),
-          content: Text(
-            'Tienes cambios sin guardar en Puerto ${_portIndex + 1}. '
-            '¿Deseas descartarlos y cargar Puerto ${nextPort + 1}?',
-          ),
+          title: Text(s.editorUnsavedTitle),
+          content: Text(s.editorUnsavedBody(_portIndex, nextPort)),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancelar'),
+              child: Text(s.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Descartar'),
+              child: Text(s.discard),
             ),
           ],
         ),
@@ -209,12 +206,13 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
     var turbo = entry.turbo.clamp(0, 15);
     var scaling = BrScalingMode.fromAlgo(entry.algo);
 
+    final s = AppStrings.of(context);
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           title: Text(
-            '${BrButtonLabels.sourceLabel(entry.srcBtn)} → ${BrButtonLabels.destinationLabel(entry.dstBtn, _consoleType)}',
+            '${s.sourceButtonLabel(entry.srcBtn)} → ${s.destinationButtonLabel(entry.dstBtn, _consoleType)}',
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
           ),
           content: SingleChildScrollView(
@@ -222,7 +220,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Alcance máximo (Max): $percMax%'),
+                Text(s.editorAdvMax(percMax)),
                 Slider(
                   value: percMax.toDouble(),
                   min: 10,
@@ -230,7 +228,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                   divisions: 28,
                   onChanged: (v) => setLocal(() => percMax = v.round()),
                 ),
-                Text('Umbral (Threshold): $percThreshold%'),
+                Text(s.editorAdvThreshold(percThreshold)),
                 Slider(
                   value: percThreshold.toDouble(),
                   min: 5,
@@ -238,9 +236,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                   divisions: 93,
                   onChanged: (v) => setLocal(() => percThreshold = v.round()),
                 ),
-                Text(
-                  'Zona muerta (Deadzone): ${(percDeadzone / 10.0).toStringAsFixed(1)}%',
-                ),
+                Text(s.editorAdvDeadzone(percDeadzone / 10.0)),
                 Slider(
                   value: percDeadzone.toDouble(),
                   min: 0,
@@ -248,7 +244,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                   divisions: 51,
                   onChanged: (v) => setLocal(() => percDeadzone = v.round()),
                 ),
-                Text('Turbo: ${turbo == 0 ? "Desactivado" : "Nivel $turbo"}'),
+                Text(s.editorAdvTurbo(turbo)),
                 Slider(
                   value: turbo.toDouble(),
                   min: 0,
@@ -259,15 +255,15 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                 const SizedBox(height: 6),
                 DropdownButtonFormField<BrScalingMode>(
                   initialValue: scaling,
-                  decoration: const InputDecoration(
-                    labelText: 'Curva de escalado',
+                  decoration: InputDecoration(
+                    labelText: s.editorAdvScaling,
                     isDense: true,
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
                   ),
                   items: BrScalingMode.values
                       .map((m) => DropdownMenuItem(
                             value: m,
-                            child: Text(m.label),
+                            child: Text(s.scalingModeLabel(m)),
                           ))
                       .toList(),
                   onChanged: (v) {
@@ -280,11 +276,11 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancelar'),
+              child: Text(s.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Aplicar'),
+              child: Text(s.apply),
             ),
           ],
         ),
@@ -308,10 +304,11 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
   }
 
   Future<void> _showAddRuleDialog() async {
+    final s = AppStrings.of(context);
     if (_inputCfg.mappings.length >= BrPadBtn.maxMappings) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Se alcanzó el límite máximo de 128 reglas.'),
+        SnackBar(
+          content: Text(s.editorMaxRulesSnack),
         ),
       );
       return;
@@ -327,21 +324,21 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Agregar regla de mapeo'),
+          title: Text(s.editorAddRuleTitle),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<int>(
                 initialValue: srcBtn,
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Botón / Eje de tu mando',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: s.editorSourceFieldLabel,
+                  border: const OutlineInputBorder(),
                 ),
                 items: List<int>.generate(BrPadBtn.maxGamepadButtons, (i) => i)
                     .map((id) => DropdownMenuItem(
                           value: id,
-                          child: Text(BrButtonLabels.sourceLabel(id)),
+                          child: Text(s.sourceButtonLabel(id)),
                         ))
                     .toList(),
                 onChanged: (v) {
@@ -353,14 +350,14 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                 initialValue: dstBtn,
                 isExpanded: true,
                 decoration: InputDecoration(
-                  labelText: 'Función en ${_consoleType.shortLabel}',
+                  labelText: s.editorDestFieldLabel(_consoleType.shortLabel),
                   border: const OutlineInputBorder(),
                 ),
                 items: destChoices
                     .map((id) => DropdownMenuItem(
                           value: id,
                           child: Text(
-                            BrButtonLabels.destinationLabel(id, _consoleType),
+                            s.destinationButtonLabel(id, _consoleType),
                           ),
                         ))
                     .toList(),
@@ -373,11 +370,11 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancelar'),
+              child: Text(s.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Agregar'),
+              child: Text(s.add),
             ),
           ],
         ),
@@ -406,51 +403,52 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     return Consumer<BlueRetroProvider>(
       builder: (context, provider, _) {
         final canEdit = provider.supportsControllerEditor;
 
         return Scaffold(
           appBar: AppBar(
-            title: const Row(
+            title: Row(
               children: [
-                Icon(Icons.tune_rounded, color: Color(0xFF448AFF)),
-                SizedBox(width: 10),
+                const Icon(Icons.tune_rounded, color: Color(0xFF448AFF)),
+                const SizedBox(width: 10),
                 Text(
-                  'Editar Controles',
-                  style: TextStyle(fontWeight: FontWeight.w800),
+                  s.editorTitle,
+                  style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
               ],
             ),
             actions: [
               if (canEdit)
                 IconButton(
-                  tooltip: 'Recargar desde el ESP32',
+                  tooltip: s.editorReloadTooltip,
                   onPressed: (_loading || _saving) ? null : _loadFromEsp32,
                   icon: const Icon(Icons.refresh_rounded),
                 ),
             ],
             bottom: TabBar(
               controller: _tabController,
-              tabs: const [
+              tabs: [
                 Tab(
-                  icon: Icon(Icons.gamepad_rounded),
-                  text: 'Joysticks',
+                  icon: const Icon(Icons.gamepad_rounded),
+                  text: s.editorTabSticks,
                 ),
                 Tab(
-                  icon: Icon(Icons.touch_app_rounded),
-                  text: 'Gatillos GC',
+                  icon: const Icon(Icons.touch_app_rounded),
+                  text: s.editorTabGcTriggers,
                 ),
                 Tab(
-                  icon: Icon(Icons.sports_esports_rounded),
-                  text: 'Botones',
+                  icon: const Icon(Icons.sports_esports_rounded),
+                  text: s.editorTabButtons,
                 ),
               ],
             ),
           ),
           body: SafeArea(
             child: !canEdit
-                ? _buildDisconnectedState()
+                ? _buildDisconnectedState(s)
                 : Column(
                     children: [
                       _buildPortAndConsoleHeader(),
@@ -487,26 +485,26 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                         ),
                       Expanded(
                         child: _loading
-                            ? const Center(
+                            ? Center(
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    CircularProgressIndicator(),
-                                    SizedBox(height: 12),
-                                    Text('Leyendo configuración del ESP32...'),
+                                    const CircularProgressIndicator(),
+                                    const SizedBox(height: 12),
+                                    Text(s.editorLoading),
                                   ],
                                 ),
                               )
                             : TabBarView(
                                 controller: _tabController,
                                 children: [
-                                  _buildSticksAndSpecialTab(),
-                                  _buildGcTriggersTab(),
-                                  _buildButtonsTab(),
+                                  _buildSticksAndSpecialTab(s),
+                                  _buildGcTriggersTab(s),
+                                  _buildButtonsTab(s),
                                 ],
                               ),
                       ),
-                      _buildBottomSaveBar(),
+                      _buildBottomSaveBar(s),
                     ],
                   ),
           ),
@@ -515,7 +513,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
     );
   }
 
-  Widget _buildDisconnectedState() {
+  Widget _buildDisconnectedState(AppStrings s) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -531,14 +529,17 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                   color: Colors.amber,
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  'Conecta tu adaptador BlueRetro primero',
+                Text(
+                  s.editorDisconnectedTitle,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'El editor lee y guarda botones, joysticks, Rumble Pak y gatillos de 2 etapas directamente en la memoria del ESP32 vía BLE.',
+                  s.editorDisconnectedBody,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13,
@@ -549,7 +550,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                 FilledButton.icon(
                   onPressed: _openScanner,
                   icon: const Icon(Icons.bluetooth_searching_rounded),
-                  label: const Text('Buscar y conectar BlueRetro'),
+                  label: Text(s.editorFindAndConnect),
                 ),
               ],
             ),
@@ -607,7 +608,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
     );
   }
 
-  Widget _buildSticksAndSpecialTab() {
+  Widget _buildSticksAndSpecialTab(AppStrings s) {
     final left = _inputCfg.getStickSettings(isLeft: true);
     final right = _inputCfg.getStickSettings(isLeft: false);
 
@@ -621,14 +622,14 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.vibration_rounded, color: Color(0xFF448AFF)),
-                    SizedBox(width: 8),
+                    const Icon(Icons.vibration_rounded, color: Color(0xFF448AFF)),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Funciones Especiales y Accesorios',
-                        style: TextStyle(
+                        s.editorSpecialSectionTitle,
+                        style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
                         ),
@@ -642,8 +643,8 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                   initialValue: _outputCfg.accMode,
                   isExpanded: true,
                   decoration: InputDecoration(
-                    labelText: 'Accesorio virtual (Rumble Pak / Memoria)',
-                    helperText: _outputCfg.accMode.description,
+                    labelText: s.editorAccessoryLabel,
+                    helperText: s.accessoryDescription(_outputCfg.accMode),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -651,7 +652,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                   items: BrAccessoryMode.values
                       .map((m) => DropdownMenuItem(
                             value: m,
-                            child: Text(m.label),
+                            child: Text(s.accessoryLabel(m)),
                           ))
                       .toList(),
                   onChanged: (v) {
@@ -669,10 +670,10 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                   initialValue: _outputCfg.devMode,
                   isExpanded: true,
                   decoration: InputDecoration(
-                    labelText: 'Modo del control en la consola',
+                    labelText: s.editorDeviceModeLabel,
                     helperText: _consoleType == EditorConsoleType.gamecube
-                        ? 'GamePad Alt alterna los botones A/B/X/Y por nombre vs posición'
-                        : 'Usa GamePad estándar en la mayoría de juegos',
+                        ? s.editorDeviceModeHelperGc
+                        : s.editorDeviceModeHelperDefault,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -680,7 +681,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                   items: BrDeviceMode.values
                       .map((m) => DropdownMenuItem(
                             value: m,
-                            child: Text(m.label),
+                            child: Text(s.deviceModeLabel(m)),
                           ))
                       .toList(),
                   onChanged: (v) {
@@ -696,7 +697,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                     _consoleType == EditorConsoleType.generic) ...[
                   const SizedBox(height: 14),
                   Text(
-                    'Banco de memoria N64 (Controller Pak)',
+                    s.editorN64BankTitle,
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
@@ -706,11 +707,11 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                   const SizedBox(height: 8),
                   SegmentedButton<int>(
                     showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: 0, label: Text('Banco 1')),
-                      ButtonSegment(value: 1, label: Text('Banco 2')),
-                      ButtonSegment(value: 2, label: Text('Banco 3')),
-                      ButtonSegment(value: 3, label: Text('Banco 4')),
+                    segments: [
+                      ButtonSegment(value: 0, label: Text(s.editorBankLabel(1))),
+                      ButtonSegment(value: 1, label: Text(s.editorBankLabel(2))),
+                      ButtonSegment(value: 2, label: Text(s.editorBankLabel(3))),
+                      ButtonSegment(value: 3, label: Text(s.editorBankLabel(4))),
                     ],
                     selected: {_globalCfg.bankSel},
                     onSelectionChanged: (sel) {
@@ -729,9 +730,9 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
 
         // Joystick Izquierdo
         _buildStickCard(
-          title: 'Joystick Izquierdo (Palanca principal)',
-          subtitle:
-              'Si en un mando de Xbox la palanca se queda pegada arriba o abajo, sube la Zona Muerta a 13%–18%.',
+          s: s,
+          title: s.editorLeftStickTitle,
+          subtitle: s.editorLeftStickSubtitle,
           isLeft: true,
           settings: left,
         ),
@@ -739,10 +740,9 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
 
         // Joystick Derecho
         _buildStickCard(
-          title: _consoleType == EditorConsoleType.n64
-              ? 'Joystick Derecho (Botones C en N64)'
-              : 'Joystick Derecho (C-Stick / Stick Der)',
-          subtitle: 'Ajusta zona muerta, alcance máximo o inversión de ejes.',
+          s: s,
+          title: s.editorRightStickTitle(_consoleType),
+          subtitle: s.editorRightStickSubtitle,
           isLeft: false,
           settings: right,
         ),
@@ -751,6 +751,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
   }
 
   Widget _buildStickCard({
+    required AppStrings s,
     required String title,
     required String subtitle,
     required bool isLeft,
@@ -811,7 +812,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
               children: [
                 Expanded(
                   child: Text(
-                    'Zona Muerta (Deadzone): ${settings.deadzonePercent.toStringAsFixed(1)}%',
+                    s.editorDeadzoneLabel(settings.deadzonePercent),
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -820,7 +821,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                     visualDensity: VisualDensity.compact,
                   ),
                   onPressed: () => update(deadzoneRaw: 150),
-                  child: const Text('Anti-drift 15%'),
+                  child: Text(s.editorAntiDriftButton),
                 ),
               ],
             ),
@@ -833,7 +834,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
               onChanged: (v) => update(deadzoneRaw: v.round()),
             ),
             Text(
-              'Sensibilidad / Alcance Máximo: ${settings.maxPct}%',
+              s.editorSensitivityLabel(settings.maxPct),
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
             Slider(
@@ -851,7 +852,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                   child: SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
-                    title: const Text('Invertir Y (↑/↓)'),
+                    title: Text(s.editorInvertY),
                     value: settings.invertY,
                     onChanged: (v) => update(invertY: v),
                   ),
@@ -861,7 +862,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                   child: SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
-                    title: const Text('Invertir X (←/→)'),
+                    title: Text(s.editorInvertX),
                     value: settings.invertX,
                     onChanged: (v) => update(invertX: v),
                   ),
@@ -874,7 +875,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
               initialValue: settings.scalingMode,
               isExpanded: true,
               decoration: InputDecoration(
-                labelText: 'Curva de respuesta',
+                labelText: s.editorResponseCurve,
                 isDense: true,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -883,7 +884,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
               items: BrScalingMode.values
                   .map((m) => DropdownMenuItem(
                         value: m,
-                        child: Text(m.label),
+                        child: Text(s.scalingModeLabel(m)),
                       ))
                   .toList(),
               onChanged: (v) {
@@ -896,7 +897,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
     );
   }
 
-  Widget _buildGcTriggersTab() {
+  Widget _buildGcTriggersTab(AppStrings s) {
     final rightCfg = _inputCfg.getGcTriggerSettings(isRight: true);
     final leftCfg = _inputCfg.getGcTriggerSettings(isRight: false);
 
@@ -925,9 +926,9 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Gatillos de 2 etapas en GameCube (ej. Mario Sunshine)',
-                      style: TextStyle(
+                    Text(
+                      s.gcBannerTitle,
+                      style: const TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700,
                         color: Color(0xFF82B1FF),
@@ -935,10 +936,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '• Presión suave (R/L Analógico): correr mientras echas agua.\n'
-                      '• Click al fondo (R/L Digital): plantarse quieto para apuntar.\n'
-                      'Con mandos de Xbox/PS4 elige "2 etapas en el mismo gatillo" y ajusta el umbral del Click (ej. 90%). '
-                      'Con Switch Pro elige "Separado: Bumper suave + Gatillo Click".',
+                      s.gcBannerBody,
                       style: TextStyle(
                         fontSize: 12.2,
                         color: Colors.white.withValues(alpha: 0.82),
@@ -952,13 +950,15 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
         ),
         const SizedBox(height: 12),
         _buildGcTriggerCard(
-          title: 'Gatillo R (Derecho · Agua en Mario Sunshine)',
+          s: s,
+          title: s.gcRightTriggerTitle,
           isRight: true,
           settings: rightCfg,
         ),
         const SizedBox(height: 12),
         _buildGcTriggerCard(
-          title: 'Gatillo L (Izquierdo)',
+          s: s,
+          title: s.gcLeftTriggerTitle,
           isRight: false,
           settings: leftCfg,
         ),
@@ -967,6 +967,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
   }
 
   Widget _buildGcTriggerCard({
+    required AppStrings s,
     required String title,
     required bool isRight,
     required GcTriggerSettings settings,
@@ -1021,8 +1022,8 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
               initialValue: settings.mode,
               isExpanded: true,
               decoration: InputDecoration(
-                labelText: 'Modo de 2 etapas ($trigName / $bumpName)',
-                helperText: settings.mode.description,
+                labelText: s.gcModeLabel(trigName, bumpName),
+                helperText: s.gcTriggerModeDescription(settings.mode),
                 helperMaxLines: 3,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -1032,7 +1033,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                   .map((m) => DropdownMenuItem(
                         value: m,
                         child: Text(
-                          m.label,
+                          s.gcTriggerModeLabel(m),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ))
@@ -1052,13 +1053,13 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
             if (!isCustom) ...[
               const SizedBox(height: 14),
               Text(
-                'Fuerza de presión suave (Analógico): ${settings.softMaxPct}%',
+                s.gcSoftStrengthLabel(settings.softMaxPct),
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               Text(
                 settings.mode == GcTriggerMode.dualStageOnTrigger
-                    ? 'Recomendado: 85%–100% para rango analógico completo al presionar suavemente $trigName.'
-                    : 'Recomendado: 55%–75% para que $bumpName dispare agua corriendo sin activar el click.',
+                    ? s.gcSoftStrengthHintDual(trigName)
+                    : s.gcSoftStrengthHintSplit(bumpName),
                 style: TextStyle(
                   fontSize: 11.5,
                   color: Colors.white.withValues(alpha: 0.6),
@@ -1074,11 +1075,11 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
               ),
               if (settings.mode != GcTriggerMode.splitTriggerSoftBumperClick) ...[
                 Text(
-                  'Umbral para Click al fondo (plantarse): ${settings.clickThresholdPct}%',
+                  s.gcClickThresholdLabel(settings.clickThresholdPct),
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 Text(
-                  'Mientras presiones $trigName por debajo de ${settings.clickThresholdPct}% solo activa la etapa suave; al pasar de ${settings.clickThresholdPct}% hace Click.',
+                  s.gcClickThresholdHint(trigName, settings.clickThresholdPct),
                   style: TextStyle(
                     fontSize: 11.5,
                     color: Colors.white.withValues(alpha: 0.6),
@@ -1102,7 +1103,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                   clickThresholdPct: 90,
                 ),
                 icon: const Icon(Icons.auto_fix_high_rounded),
-                label: const Text('Activar 2 etapas en mismo gatillo (90%)'),
+                label: Text(s.gcQuickEnableDual),
               ),
             ],
           ],
@@ -1111,7 +1112,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
     );
   }
 
-  Widget _buildButtonsTab() {
+  Widget _buildButtonsTab(AppStrings s) {
     final indices = _inputCfg.gamepadMappingIndices;
     final destChoices = BrButtonLabels.destinationChoices(_consoleType);
     final srcChoices =
@@ -1127,22 +1128,22 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                 child: FilledButton.tonalIcon(
                   onPressed: _showAddRuleDialog,
                   icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Agregar regla'),
+                  label: Text(s.editorAddRule),
                 ),
               ),
               const SizedBox(width: 8),
               OutlinedButton.icon(
                 onPressed: _resetMappingsToDefault,
                 icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                label: const Text('1:1 Default'),
+                label: Text(s.editorReset1to1),
               ),
             ],
           ),
         ),
         Expanded(
           child: indices.isEmpty
-              ? const Center(
-                  child: Text('No hay reglas de mando configuradas.'),
+              ? Center(
+                  child: Text(s.editorNoRules),
                 )
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
@@ -1155,10 +1156,10 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                         : <int>[...destChoices, entry.dstBtn];
 
                     final badges = <String>[
-                      if (entry.percMax != 100) 'Max ${entry.percMax}%',
+                      if (entry.percMax != 100) s.editorBadgeMax(entry.percMax),
                       if (entry.percThreshold != 50)
-                        'Umb ${entry.percThreshold}%',
-                      if (entry.turbo > 0) 'Turbo ${entry.turbo}',
+                        s.editorBadgeThreshold(entry.percThreshold),
+                      if (entry.turbo > 0) s.editorBadgeTurbo(entry.turbo),
                     ];
 
                     return Card(
@@ -1175,20 +1176,21 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                                     key: ValueKey('src_${idx}_${entry.srcBtn}'),
                                     initialValue: entry.srcBtn,
                                     isExpanded: true,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Mando',
+                                    decoration: InputDecoration(
+                                      labelText: s.editorControllerCol,
                                       isDense: true,
-                                      contentPadding: EdgeInsets.symmetric(
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
                                         horizontal: 8,
                                         vertical: 8,
                                       ),
-                                      border: OutlineInputBorder(),
+                                      border: const OutlineInputBorder(),
                                     ),
                                     items: srcChoices
                                         .map((id) => DropdownMenuItem(
                                               value: id,
                                               child: Text(
-                                                BrButtonLabels.sourceLabel(id),
+                                                s.sourceButtonLabel(id),
                                                 overflow: TextOverflow.ellipsis,
                                                 style: const TextStyle(
                                                     fontSize: 12.5),
@@ -1236,7 +1238,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                                         .map((id) => DropdownMenuItem(
                                               value: id,
                                               child: Text(
-                                                BrButtonLabels.destinationLabel(
+                                                s.destinationButtonLabel(
                                                   id,
                                                   _consoleType,
                                                 ),
@@ -1260,13 +1262,13 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                                   ),
                                 ),
                                 IconButton(
-                                  tooltip: 'Ajuste fino (Max, Umbral, Turbo)',
+                                  tooltip: s.editorFineTuneTooltip,
                                   visualDensity: VisualDensity.compact,
                                   icon: const Icon(Icons.tune_rounded, size: 19),
                                   onPressed: () => _showAdvancedRuleDialog(idx),
                                 ),
                                 IconButton(
-                                  tooltip: 'Eliminar regla',
+                                  tooltip: s.editorDeleteRuleTooltip,
                                   visualDensity: VisualDensity.compact,
                                   icon: const Icon(
                                     Icons.delete_outline_rounded,
@@ -1325,7 +1327,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
     );
   }
 
-  Widget _buildBottomSaveBar() {
+  Widget _buildBottomSaveBar(AppStrings s) {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
       decoration: BoxDecoration(
@@ -1342,16 +1344,14 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Puerto ${_portIndex + 1} · ${_consoleType.shortLabel}',
+                  '${s.portTitle(_portIndex)} · ${_consoleType.shortLabel}',
                   style: const TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 13.5,
                   ),
                 ),
                 Text(
-                  _dirty
-                      ? 'Hay cambios pendientes por guardar'
-                      : 'Sincronizado con el ESP32',
+                  _dirty ? s.editorPendingChanges : s.editorSyncedWithEsp32,
                   style: TextStyle(
                     fontSize: 11.5,
                     color: _dirty
@@ -1374,7 +1374,7 @@ class _ControllerEditorScreenState extends State<ControllerEditorScreen>
                     ),
                   )
                 : const Icon(Icons.save_rounded),
-            label: Text(_saving ? 'Guardando...' : 'Guardar en ESP32'),
+            label: Text(_saving ? s.editorSaving : s.editorSaveToEsp32),
           ),
         ],
       ),

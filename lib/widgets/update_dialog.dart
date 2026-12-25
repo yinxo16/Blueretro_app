@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../l10n/app_strings.dart';
 import '../services/update_service.dart';
 
 /// Muestra el diálogo de actualización disponible.
@@ -17,6 +18,7 @@ Future<void> showAppUpdateDialog(
     context: context,
     barrierDismissible: !update.isMandatory,
     builder: (ctx) {
+      final s = AppStrings.of(ctx);
       return PopScope(
         canPop: !update.isMandatory,
         child: AlertDialog(
@@ -34,8 +36,8 @@ Future<void> showAppUpdateDialog(
               Expanded(
                 child: Text(
                   update.isMandatory
-                      ? 'Actualización obligatoria'
-                      : 'Nueva versión disponible',
+                      ? s.updateMandatoryTitle
+                      : s.updateAvailableTitle,
                   style: const TextStyle(fontSize: 18),
                 ),
               ),
@@ -58,7 +60,10 @@ Future<void> showAppUpdateDialog(
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
-                      'Actual: v${update.currentVersion}  →  Nueva: v${update.latestVersion}',
+                      s.updateVersionCompare(
+                        update.currentVersion,
+                        update.latestVersion,
+                      ),
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 13,
@@ -67,9 +72,9 @@ Future<void> showAppUpdateDialog(
                   ),
                   if (update.isMandatory) ...[
                     const SizedBox(height: 10),
-                    const Text(
-                      'Esta versión requiere actualizar para continuar usando la aplicación.',
-                      style: TextStyle(
+                    Text(
+                      s.updateMandatoryMessage,
+                      style: const TextStyle(
                         color: Colors.amberAccent,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -79,7 +84,7 @@ Future<void> showAppUpdateDialog(
                   if (update.releaseNotes.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     Text(
-                      'Novedades:',
+                      s.updateReleaseNotesLabel,
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
@@ -100,7 +105,7 @@ Future<void> showAppUpdateDialog(
             if (!update.isMandatory)
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Más tarde'),
+                child: Text(s.updateLater),
               ),
             FilledButton.icon(
               onPressed: () async {
@@ -115,7 +120,7 @@ Future<void> showAppUpdateDialog(
               },
               icon: const Icon(Icons.download_rounded, size: 18),
               label: Text(
-                update.isMandatory ? 'Actualizar ahora' : 'Actualizar',
+                update.isMandatory ? s.updateNow : s.updateAction,
               ),
             ),
           ],

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:provider/provider.dart';
 
-import '../models/blueretro_protocol.dart';
+import '../l10n/app_strings.dart';
 import '../providers/blueretro_provider.dart';
 
 /// Hoja modal para escanear dispositivos BLE cercanos filtrando por el servicio
@@ -42,6 +42,7 @@ class _ScannerSheetState extends State<ScannerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     return DraggableScrollableSheet(
       initialChildSize: 0.75,
       minChildSize: 0.5,
@@ -68,10 +69,10 @@ class _ScannerSheetState extends State<ScannerSheet> {
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Buscar Adaptador BlueRetro',
-                          style: TextStyle(
+                          s.scannerTitle,
+                          style: const TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
                           ),
@@ -85,13 +86,13 @@ class _ScannerSheetState extends State<ScannerSheet> {
                             height: 14,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           ),
-                          label: const Text('Detener'),
+                          label: Text(s.stop),
                         )
                       else
                         FilledButton.tonalIcon(
                           onPressed: provider.startScan,
                           icon: const Icon(Icons.refresh, size: 18),
-                          label: const Text('Escanear'),
+                          label: Text(s.scan),
                         ),
                     ],
                   ),
@@ -101,8 +102,8 @@ class _ScannerSheetState extends State<ScannerSheet> {
                       Expanded(
                         child: Text(
                           provider.strictServiceFilter
-                              ? 'Filtro activo: Servicio ${BlueRetroUuids.serviceUuid}'
-                              : 'Mostrando todos los dispositivos BLE cercanos',
+                              ? s.scannerFilterStrict
+                              : s.scannerFilterAll,
                           style: TextStyle(
                             fontSize: 11.5,
                             color: Colors.white.withValues(alpha: 0.65),
@@ -151,8 +152,8 @@ class _ScannerSheetState extends State<ScannerSheet> {
                                 const SizedBox(height: 12),
                                 Text(
                                   provider.isScanning
-                                      ? 'Buscando consolas BlueRetro cercanas...'
-                                      : 'No se encontraron dispositivos BlueRetro.',
+                                      ? s.scannerSearching
+                                      : s.scannerEmpty,
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     color: Colors.white.withValues(alpha: 0.7),
@@ -200,7 +201,7 @@ class _ScannerSheetState extends State<ScannerSheet> {
                                               name: name,
                                             );
                                           },
-                                    child: const Text('Conectar'),
+                                    child: Text(s.connect),
                                   ),
                                 ),
                               );

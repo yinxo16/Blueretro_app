@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/app_strings.dart';
 import '../providers/blueretro_provider.dart';
+import '../providers/locale_provider.dart';
 import '../services/update_service.dart';
 import '../widgets/connection_banner.dart';
 import '../widgets/port_card.dart';
@@ -52,17 +54,17 @@ class _HomeScreenState extends State<HomeScreen> {
       if (update != null) {
         await showAppUpdateDialog(context, update);
       } else if (!silent) {
+        final s = AppStrings.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Ya tienes la última versión (v$_appVersion).'),
+            content: Text(s.alreadyUpToDate(_appVersion)),
           ),
         );
       }
     } catch (e) {
       if (!silent && mounted) {
-        final msg = e is HttpException
-            ? e.message
-            : 'No se pudo comprobar actualizaciones. Revisa tu conexión.';
+        final s = AppStrings.of(context);
+        final msg = e is HttpException ? e.message : s.updateCheckError;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(msg)),
         );
@@ -116,22 +118,20 @@ class _HomeScreenState extends State<HomeScreen> {
     BuildContext context,
     BlueRetroProvider provider,
   ) async {
+    final s = AppStrings.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Reiniciar adaptador ESP32'),
-        content: const Text(
-          'Se enviará el comando de reinicio (0x38) al adaptador BlueRetro. '
-          'La configuración de puertos y perfiles se conservará en memoria NVS.',
-        ),
+        title: Text(s.resetDialogTitle),
+        content: Text(s.resetDialogBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancelar'),
+            child: Text(s.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Reiniciar'),
+            child: Text(s.reset),
           ),
         ],
       ),
@@ -142,25 +142,67 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _showDeviceInfoDialog(BuildContext context, BlueRetroProvider provider) {
+  void _showLanguageDialog(BuildContext context) {
+    final localeProvider = context.read<LocaleProvider>();
+    final s = AppStrings.of(context);
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Información del Adaptador'),
+        title: Text(s.languageTitle),
+        content: RadioGroup<AppLanguage>(
+          groupValue: localeProvider.language,
+          onChanged: (v) {
+            if (v != null) {
+              localeProvider.setLanguage(v);
+              Navigator.of(ctx).pop();
+            }
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: AppLanguage.values
+                .map(
+                  (lang) => RadioListTile<AppLanguage>(
+                    contentPadding: EdgeInsets.zero,
+                    value: lang,
+                    title: Text(s.languageLabel(lang)),
+                  ),
+                )
+                .toList(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(s.close),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showDeviceInfoDialog(BuildContext context, BlueRetroProvider provider) {
+    final s = AppStrings.of(context);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.deviceInfoTitle),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _infoRow('App', 'v$_appVersion'),
-            _infoRow('Dispositivo', provider.connectedDeviceName ?? '—'),
-            _infoRow('ID BLE', provider.connectedDeviceId ?? '—'),
-            _infoRow('Firmware', provider.firmwareVersion ?? 'No disponible'),
-            _infoRow('Proyecto', provider.firmwareName ?? 'BlueRetro'),
+            _infoRow(s.infoLabelApp, 'v$_appVersion'),
+            _infoRow(s.infoLabelDevice, provider.connectedDeviceName ?? '—'),
+            _infoRow(s.infoLabelBleId, provider.connectedDeviceId ?? '—'),
+            _infoRow(
+              s.infoLabelFirmware,
+              provider.firmwareVersion ?? s.unavailable,
+            ),
+            _infoRow(s.infoLabelProject, provider.firmwareName ?? 'BlueRetro'),
             const Divider(height: 20),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Reconexión automática'),
-              subtitle: const Text('Intentar reconectar si se pierde la señal'),
+              title: Text(s.autoReconnectTitle),
+              subtitle: Text(s.autoReconnectSubtitle),
               value: provider.autoReconnect,
               onChanged: (v) {
                 provider.setAutoReconnect(v);
@@ -175,11 +217,11 @@ class _HomeScreenState extends State<HomeScreen> {
               Navigator.of(ctx).pop();
               _checkForUpdates(silent: false);
             },
-            child: const Text('Buscar actualización'),
+            child: Text(s.checkUpdateButton),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cerrar'),
+            child: Text(s.close),
           ),
         ],
       ),
@@ -215,39 +257,41 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    context.watch<LocaleProvider>();
+    final s = AppStrings.of(context);
     return Consumer<BlueRetroProvider>(
       builder: (context, provider, _) {
         return Scaffold(
           appBar: AppBar(
-            title: const Row(
+            title: Row(
               children: [
-                Icon(Icons.sports_esports_rounded, color: Color(0xFF448AFF)),
-                SizedBox(width: 10),
+                const Icon(Icons.sports_esports_rounded, color: Color(0xFF448AFF)),
+                const SizedBox(width: 10),
                 Text(
-                  'BlueRetro Control',
-                  style: TextStyle(fontWeight: FontWeight.w800),
+                  s.appTitle,
+                  style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
               ],
             ),
             actions: [
               IconButton(
-                tooltip: 'Editar controles',
+                tooltip: s.tooltipEditControllers,
                 icon: const Icon(Icons.tune_rounded),
                 onPressed: () => _openControllerEditor(context),
               ),
               IconButton(
-                tooltip: 'Flashear ESP32',
+                tooltip: s.tooltipFlashEsp32,
                 icon: const Icon(Icons.memory_rounded),
                 onPressed: () => _openFlashScreen(context),
               ),
               IconButton(
-                tooltip: 'Perfiles favoritos',
+                tooltip: s.tooltipFavoriteProfiles,
                 icon: const Icon(Icons.bookmarks_outlined),
                 onPressed: () => _openProfiles(context),
               ),
               if (provider.supportsPortControl)
                 IconButton(
-                  tooltip: 'Sincronizar estado P1–P4',
+                  tooltip: s.tooltipSyncPorts,
                   icon: const Icon(Icons.sync_rounded),
                   onPressed: provider.refreshAllPorts,
                 ),
@@ -259,6 +303,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     _openControllerEditor(context);
                   } else if (value == 'flash') {
                     _openFlashScreen(context);
+                  } else if (value == 'language') {
+                    _showLanguageDialog(context);
                   } else if (value == 'update') {
                     _checkForUpdates(silent: false);
                   } else if (value == 'info') {
@@ -268,53 +314,61 @@ class _HomeScreenState extends State<HomeScreen> {
                   }
                 },
                 itemBuilder: (ctx) => [
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'scan',
                     child: ListTile(
                       dense: true,
-                      leading: Icon(Icons.bluetooth_searching),
-                      title: Text('Escanear adaptadores'),
+                      leading: const Icon(Icons.bluetooth_searching),
+                      title: Text(s.menuScanAdapters),
                     ),
                   ),
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'editor',
                     child: ListTile(
                       dense: true,
-                      leading: Icon(Icons.tune_rounded),
-                      title: Text('Editar controles'),
+                      leading: const Icon(Icons.tune_rounded),
+                      title: Text(s.menuEditControllers),
                     ),
                   ),
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'flash',
                     child: ListTile(
                       dense: true,
-                      leading: Icon(Icons.memory_rounded),
-                      title: Text('Flashear ESP32'),
+                      leading: const Icon(Icons.memory_rounded),
+                      title: Text(s.menuFlashEsp32),
                     ),
                   ),
-                  const PopupMenuItem(
+                  PopupMenuItem(
+                    value: 'language',
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.language_rounded),
+                      title: Text(s.menuLanguage),
+                    ),
+                  ),
+                  PopupMenuItem(
                     value: 'update',
                     child: ListTile(
                       dense: true,
-                      leading: Icon(Icons.system_update_rounded),
-                      title: Text('Buscar actualizaciones'),
+                      leading: const Icon(Icons.system_update_rounded),
+                      title: Text(s.menuCheckUpdates),
                     ),
                   ),
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'info',
                     child: ListTile(
                       dense: true,
-                      leading: Icon(Icons.info_outline),
-                      title: Text('Info y reconexión'),
+                      leading: const Icon(Icons.info_outline),
+                      title: Text(s.menuAdapterInfo),
                     ),
                   ),
                   PopupMenuItem(
                     value: 'reset',
                     enabled: provider.canResetAdapter,
-                    child: const ListTile(
+                    child: ListTile(
                       dense: true,
-                      leading: Icon(Icons.restart_alt_rounded),
-                      title: Text('Reiniciar ESP32'),
+                      leading: const Icon(Icons.restart_alt_rounded),
+                      title: Text(s.menuRestartEsp32),
                     ),
                   ),
                 ],
@@ -349,10 +403,10 @@ class _HomeScreenState extends State<HomeScreen> {
                           size: 20,
                         ),
                         const SizedBox(width: 10),
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'BlueRetro original detectado. Flashea el firmware modificado por BLE OTA para controlar los puertos.',
-                            style: TextStyle(fontSize: 12.5),
+                            s.stockFirmwareBanner,
+                            style: const TextStyle(fontSize: 12.5),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -363,7 +417,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           onPressed: () =>
                               _openFlashScreen(context, initialTab: 1),
-                          child: const Text('Flashear'),
+                          child: Text(s.flash),
                         ),
                       ],
                     ),
@@ -412,7 +466,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Row(
                     children: [
                       Text(
-                        'CONTROL DE PUERTOS (P1–P4)',
+                        s.sectionPortControl,
                         style: TextStyle(
                           fontSize: 12,
                           letterSpacing: 1.0,
@@ -427,7 +481,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         onPressed: () => _openProfiles(context),
                         icon: const Icon(Icons.auto_awesome_mosaic, size: 16),
-                        label: const Text('Perfiles'),
+                        label: Text(s.profiles),
                       ),
                     ],
                   ),

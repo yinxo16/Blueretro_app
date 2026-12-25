@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/app_strings.dart';
 import '../providers/blueretro_provider.dart';
 
 /// Hoja modal para guardar y aplicar perfiles favoritos de los 4 puertos.
@@ -27,14 +28,16 @@ class _ProfilesSheetState extends State<ProfilesSheet> {
     await provider.saveCurrentAsProfile(name);
     _nameController.clear();
     if (mounted) {
+      final s = AppStrings.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Perfil "$name" guardado')),
+        SnackBar(content: Text(s.profileSavedSnack(name))),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     return DraggableScrollableSheet(
       initialChildSize: 0.72,
       minChildSize: 0.45,
@@ -64,13 +67,16 @@ class _ProfilesSheetState extends State<ProfilesSheet> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  const Text(
-                    'Perfiles Favoritos (4 Puertos)',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  Text(
+                    s.profilesTitle,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Guarda combinaciones de puertos y aplícalas con un toque al ESP32.',
+                    s.profilesSubtitle,
                     style: TextStyle(
                       fontSize: 13,
                       color: Colors.white.withValues(alpha: 0.65),
@@ -83,7 +89,7 @@ class _ProfilesSheetState extends State<ProfilesSheet> {
                         child: TextField(
                           controller: _nameController,
                           decoration: InputDecoration(
-                            hintText: 'Ej: N64 P1 Cable + P2 Switch',
+                            hintText: s.profilesNameHint,
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
@@ -96,7 +102,7 @@ class _ProfilesSheetState extends State<ProfilesSheet> {
                       FilledButton.icon(
                         onPressed: () => _saveProfile(provider),
                         icon: const Icon(Icons.save_rounded, size: 18),
-                        label: const Text('Guardar'),
+                        label: Text(s.save),
                       ),
                     ],
                   ),
@@ -111,7 +117,7 @@ class _ProfilesSheetState extends State<ProfilesSheet> {
                         final summary = profile.ports
                             .map((p) => p.isBluetoothActive
                                 ? '${p.shortLabel}:${p.preset.label}'
-                                : '${p.shortLabel}:Cable')
+                                : '${p.shortLabel}:${s.wiredShort}')
                             .join(' · ');
 
                         return Card(
@@ -130,7 +136,7 @@ class _ProfilesSheetState extends State<ProfilesSheet> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 IconButton(
-                                  tooltip: 'Eliminar perfil',
+                                  tooltip: s.tooltipDeleteProfile,
                                   icon: const Icon(Icons.delete_outline),
                                   onPressed: () =>
                                       provider.deleteProfile(profile.id),
@@ -142,7 +148,7 @@ class _ProfilesSheetState extends State<ProfilesSheet> {
                                           await provider.applyProfile(profile);
                                         }
                                       : null,
-                                  child: const Text('Aplicar'),
+                                  child: Text(s.apply),
                                 ),
                               ],
                             ),

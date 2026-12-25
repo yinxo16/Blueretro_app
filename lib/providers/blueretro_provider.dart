@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/blueretro_config.dart';
 import '../models/blueretro_protocol.dart';
 import '../services/ble_service.dart';
@@ -167,15 +168,14 @@ class BlueRetroProvider extends ChangeNotifier {
     _errorMessage = null;
     final hasPerms = await _ble.ensurePermissions();
     if (!hasPerms) {
-      _errorMessage =
-          'Se requieren permisos de Bluetooth (y Ubicación en Android <=11) para escanear adaptadores BlueRetro.';
+      _errorMessage = AppStrings.current.errBlePermissions;
       notifyListeners();
       return;
     }
 
     final btOn = await _ble.ensureBluetoothOn();
     if (!btOn) {
-      _errorMessage = 'Activa el Bluetooth en tu dispositivo para continuar.';
+      _errorMessage = AppStrings.current.errBluetoothOff;
       notifyListeners();
       return;
     }
@@ -189,7 +189,7 @@ class BlueRetroProvider extends ChangeNotifier {
     try {
       await _ble.startScan(strictServiceFilter: _strictServiceFilter);
     } catch (e) {
-      _errorMessage = 'Error al iniciar escaneo BLE: $e';
+      _errorMessage = AppStrings.current.errScanStart(e);
       if (!isConnected) {
         _connectionStatus = BleUiConnectionStatus.disconnected;
       }
@@ -238,13 +238,13 @@ class BlueRetroProvider extends ChangeNotifier {
       await _syncFromAdapter();
 
       if (!_ble.isConnected) {
-        throw StateError('Se perdió la conexión durante la sincronización.');
+        throw StateError(AppStrings.current.errSyncLost);
       }
 
       _connectionStatus = BleUiConnectionStatus.connected;
       notifyListeners();
     } catch (e) {
-      _errorMessage = 'No se pudo conectar: $e';
+      _errorMessage = AppStrings.current.errConnectFailed(e);
       _connectionStatus = BleUiConnectionStatus.disconnected;
       _connectedDeviceName = null;
       _connectedDeviceId = null;
@@ -262,14 +262,14 @@ class BlueRetroProvider extends ChangeNotifier {
 
     final hasPerms = await _ble.ensurePermissions();
     if (!hasPerms) {
-      _errorMessage = 'Faltan permisos de Bluetooth para reconectar.';
+      _errorMessage = AppStrings.current.errReconnectPerms;
       notifyListeners();
       return;
     }
 
     final btOn = await _ble.ensureBluetoothOn();
     if (!btOn) {
-      _errorMessage = 'Bluetooth desactivado.';
+      _errorMessage = AppStrings.current.errBluetoothDisabled;
       notifyListeners();
       return;
     }
@@ -292,7 +292,7 @@ class BlueRetroProvider extends ChangeNotifier {
       await _syncFromAdapter();
       notifyListeners();
     } catch (e) {
-      _errorMessage = 'Error al sincronizar puertos: $e';
+      _errorMessage = AppStrings.current.errSyncPorts(e);
       notifyListeners();
     }
   }
@@ -326,13 +326,12 @@ class BlueRetroProvider extends ChangeNotifier {
     required MappingPreset preset,
   }) async {
     if (!isConnected) {
-      _errorMessage = 'Conecta un adaptador BlueRetro primero.';
+      _errorMessage = AppStrings.current.errConnectFirst;
       notifyListeners();
       return;
     }
     if (!supportsPortControl) {
-      _errorMessage =
-          'Este adaptador tiene BlueRetro original. Ve a "Flashear ESP32" > "BLE (OTA)" para instalar el firmware modificado.';
+      _errorMessage = AppStrings.current.errStockNoPortControl;
       notifyListeners();
       return;
     }
@@ -354,7 +353,7 @@ class BlueRetroProvider extends ChangeNotifier {
     } catch (e) {
       // Revertir en caso de error de escritura BLE.
       _ports[portIndex] = previous;
-      _errorMessage = 'Error al actualizar P${portIndex + 1}: $e';
+      _errorMessage = AppStrings.current.errUpdatePort(portIndex, e);
     } finally {
       _busyPorts.remove(portIndex);
       notifyListeners();
@@ -364,7 +363,7 @@ class BlueRetroProvider extends ChangeNotifier {
   /// Aplica un perfil favorito completo (envía las 4 tramas al ESP32).
   Future<void> applyProfile(SavedPortProfile profile) async {
     if (!isConnected) {
-      _errorMessage = 'Conecta un adaptador BlueRetro para aplicar el perfil.';
+      _errorMessage = AppStrings.current.errConnectForProfile;
       notifyListeners();
       return;
     }
@@ -416,10 +415,10 @@ class BlueRetroProvider extends ChangeNotifier {
     _errorMessage = null;
     try {
       await _ble.resetAdapter();
-      _lastFrameLog = 'TX [0x38] Reinicio ESP32';
+      _lastFrameLog = AppStrings.current.logResetSent;
       notifyListeners();
     } catch (e) {
-      _errorMessage = 'Error al reiniciar el adaptador: $e';
+      _errorMessage = AppStrings.current.errResetFailed(e);
       notifyListeners();
     }
   }
@@ -427,25 +426,23 @@ class BlueRetroProvider extends ChangeNotifier {
   /// Restablece de fábrica el adaptador BlueRetro vía `CFG_CMD_SYS_FACTORY (0x39)`.
   Future<void> factoryResetAdapter() async {
     if (!isConnected) {
-      throw StateError('Conecta un adaptador BlueRetro por BLE primero.');
+      throw StateError(AppStrings.current.errConnectForFactory);
     }
     _reconnectTimer?.cancel();
     _errorMessage = null;
     await _ble.factoryResetAdapter();
-    _lastFrameLog = 'TX [0x39] Restablecimiento de fábrica';
+    _lastFrameLog = AppStrings.current.logFactorySent;
     notifyListeners();
   }
 
-  /// Flashea `BlueRetro_hw1_universal.bin` inalámbricamente mediante BLE OTA.
+  /// Flashea el firmware seleccionado inalámbricamente mediante BLE OTA.
   Future<void> flashFirmwareBleOta({
     required List<int> firmwareBytes,
     required void Function(double progress, String status) onProgress,
     bool Function()? isCancelled,
   }) async {
     if (!supportsBleOta) {
-      throw StateError(
-        'Conecta primero un adaptador BlueRetro por BLE para usar la actualización inalámbrica.',
-      );
+      throw StateError(AppStrings.current.errConnectForOta);
     }
     _reconnectTimer?.cancel();
     await _ble.flashFirmwareOta(

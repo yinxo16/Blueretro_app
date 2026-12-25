@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../l10n/app_strings.dart';
+
 /// Información de una actualización disponible obtenida desde GitHub Releases.
 class AppUpdateInfo {
   const AppUpdateInfo({
@@ -72,19 +74,19 @@ class AppUpdateService {
       final res = await req.close().timeout(const Duration(seconds: 12));
       if (res.statusCode == HttpStatus.notFound) {
         throw HttpException(
-          'No hay versiones publicadas accesibles en $repoOwner/$repoName (HTTP 404).',
+          AppStrings.current.updateHttp404(repoOwner, repoName),
           uri: _latestReleaseUri,
         );
       }
       if (res.statusCode == HttpStatus.forbidden) {
         throw HttpException(
-          'Límite de consultas de GitHub alcanzado (HTTP 403). Intenta de nuevo en unos minutos.',
+          AppStrings.current.updateHttp403,
           uri: _latestReleaseUri,
         );
       }
       if (res.statusCode != HttpStatus.ok) {
         throw HttpException(
-          'Error al consultar actualizaciones en GitHub (HTTP ${res.statusCode}).',
+          AppStrings.current.updateHttpError(res.statusCode),
           uri: _latestReleaseUri,
         );
       }
@@ -92,7 +94,7 @@ class AppUpdateService {
       final bodyText = await res.transform(utf8.decoder).join();
       final json = jsonDecode(bodyText);
       if (json is! Map<String, dynamic>) {
-        throw const FormatException('Respuesta inválida del servidor de releases.');
+        throw FormatException(AppStrings.current.updateInvalidJson);
       }
 
       return parseReleaseJson(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/blueretro_protocol.dart';
 
 /// Tarjeta de control individual para un puerto físico (P1–P4).
@@ -28,6 +29,7 @@ class PortCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final isBt = config.isBluetoothActive;
     final accentColor = isBt
         ? _presetColor(config.preset)
@@ -70,7 +72,7 @@ class PortCard extends StatelessWidget {
                       Row(
                         children: [
                           Text(
-                            config.portName,
+                            s.portTitle(config.portIndex),
                             style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
@@ -99,9 +101,7 @@ class PortCard extends StatelessWidget {
                           const SizedBox(width: 5),
                           Expanded(
                             child: Text(
-                              isBt
-                                  ? 'Bluetooth Activo'
-                                  : 'Control Cableado (Hi-Z)',
+                              isBt ? s.portBluetoothActive : s.portWiredHiZ,
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
@@ -117,7 +117,7 @@ class PortCard extends StatelessWidget {
                 ),
                 if (onEditController != null)
                   IconButton(
-                    tooltip: 'Editar botones, joystick y extras de ${config.shortLabel}',
+                    tooltip: s.tooltipEditPort(config.shortLabel),
                     icon: const Icon(Icons.tune_rounded, size: 20),
                     onPressed: busy ? null : onEditController,
                   ),
@@ -132,7 +132,7 @@ class PortCard extends StatelessWidget {
                       onChanged: (enabled && !busy) ? onToggleBluetooth : null,
                     ),
                     Text(
-                      isBt ? 'ON (BT)' : 'OFF (Hi-Z)',
+                      isBt ? s.portSwitchOn : s.portSwitchOff,
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w600,
@@ -151,10 +151,10 @@ class PortCard extends StatelessWidget {
                 key: ValueKey('preset_${config.portIndex}_${config.preset.byteValue}'),
                 initialValue: config.preset,
                 decoration: InputDecoration(
-                  labelText: 'Preajuste de Mapeo',
+                  labelText: s.mappingPresetLabel,
                   helperText: isBt
-                      ? config.preset.description
-                      : 'Bus liberado en alta impedancia para control original',
+                      ? s.mappingPresetDescription(config.preset)
+                      : s.portHiZHelper,
                   helperMaxLines: 2,
                   prefixIcon: Icon(
                     Icons.sports_esports_rounded,
